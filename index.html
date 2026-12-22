@@ -8,25 +8,22 @@
 <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
 </head>
 <body style="margin:0;overflow:hidden">
-<a-scene mindar-image="imageTargetSrc: ./targets.mind; filterMinCF: 0.01; filterBeta: 10000; missTolerance: 10" vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+<a-scene mindar-image="imageTargetSrc: ./targets.mind" vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
   <a-assets>
-    <img id="fond" src="1_fond.jpg">
     <img id="symboles" src="2_symboles.png">
     <img id="perso" src="3_personnage.png">
     <img id="halo" src="4_halo.png">
   </a-assets>
   <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
   <a-entity mindar-image-target="targetIndex: 0">
-    <a-plane src="#fond" width="1" height="0.7434" material="shader: flat"></a-plane>
-    <a-plane src="#symboles" width="1" height="0.7434" position="0 0 0.1"
+    <a-plane src="#symboles" width="1" height="0.7434" position="0 0 0.06"
       material="shader: flat; transparent: true; alphaTest: 0.1"
-      animation="property: position; to: 0 0.035 0.1; dir: alternate; loop: true; dur: 2200; easing: easeInOutSine"></a-plane>
-    <a-plane src="#perso" width="1" height="0.7434" position="0 0 0.22"
+      animation="property: position; to: 0 0.012 0.06; dir: alternate; loop: true; dur: 1800; easing: easeInOutSine"></a-plane>
+    <a-plane src="#perso" width="1" height="0.7434" position="0 0 0.12"
+      material="shader: flat; transparent: true; alphaTest: 0.1"></a-plane>
+    <a-plane src="#halo" width="1" height="0.7434" position="0 0 0.18"
       material="shader: flat; transparent: true; alphaTest: 0.1"
-      animation="property: position; to: 0 0.018 0.22; dir: alternate; loop: true; dur: 2800; easing: easeInOutSine"></a-plane>
-    <a-plane src="#halo" width="1" height="0.7434" position="0 0 0.32"
-      material="shader: flat; transparent: true; alphaTest: 0.1"
-      animation="property: position; to: 0 0.055 0.32; dir: alternate; loop: true; dur: 1500; easing: easeInOutSine"></a-plane>
+      animation="property: position; to: 0 0.025 0.18; dir: alternate; loop: true; dur: 1200; easing: easeInOutSine"></a-plane>
   </a-entity>
 </a-scene>
 </body>
