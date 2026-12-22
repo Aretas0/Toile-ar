@@ -8,7 +8,7 @@
 <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
 </head>
 <body style="margin:0;overflow:hidden">
-<a-scene mindar-image="imageTargetSrc: ./targets.mind; filterMinCF: 0.0005; filterBeta: 500" vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+<a-scene renderer="preserveDrawingBuffer: true" mindar-image="imageTargetSrc: ./targets.mind; filterMinCF: 0.0005; filterBeta: 500" vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
   <a-assets>
     <img id="symboles" src="2_symboles.png">
     <img id="perso" src="3_personnage.png">
@@ -26,5 +26,28 @@
       animation="property: position; to: 0 0.025 0.18; dir: alternate; loop: true; dur: 1200; easing: easeInOutSine"></a-plane>
   </a-entity>
 </a-scene>
+<button id="snap" style="position:fixed;z-index:10;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));padding:14px 24px;border:0;border-radius:30px;font-size:18px;background:#fff;color:#000">📸 Photo</button>
+<div id="vue" style="display:none;position:fixed;inset:0;z-index:20;background:#000;text-align:center;color:#fff;font-family:sans-serif">
+  <p>Appui long sur la photo pour l’enregistrer</p>
+  <img id="photo" style="max-width:100%;max-height:75%">
+  <p><button id="fermer" style="padding:12px 24px;font-size:16px">Fermer</button></p>
+</div>
+<script>
+document.getElementById('snap').onclick = () => {
+  const scene = document.querySelector('a-scene'), video = document.querySelector('video');
+  if (!video || !video.videoWidth) return;
+  const r = window.devicePixelRatio || 1, c = document.createElement('canvas');
+  c.width = innerWidth * r; c.height = innerHeight * r;
+  const x = c.getContext('2d'); x.scale(r, r);
+  scene.renderer.render(scene.object3D, scene.camera);
+  for (const el of [video, scene.canvas]) {
+    const b = el.getBoundingClientRect();
+    x.drawImage(el, b.left, b.top, b.width, b.height);
+  }
+  document.getElementById('photo').src = c.toDataURL('image/jpeg', 0.95);
+  document.getElementById('vue').style.display = 'block';
+};
+document.getElementById('fermer').onclick = () => document.getElementById('vue').style.display = 'none';
+</script>
 </body>
 </html>
