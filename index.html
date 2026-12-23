@@ -199,8 +199,12 @@ function jouer(sortie){
   stopSon();
   let ac;try{ac=ctx()}catch(e){info('Lecture audio indisponible sur ce navigateur');return}
   if(mediaSon){
-    if(sortie&&mediaSource&&mediaSortie!==sortie){try{mediaSource.disconnect(mediaSortie||undefined)}catch(e){};try{mediaSource.connect(sortie)}catch(e){}}
-    mediaSortie=sortie||null;
+    // Garder le retour audio vers les haut-parleurs et ajouter en parallèle
+    // la piste destinée à l'enregistrement.
+    if(sortie&&mediaSource&&mediaSortie!==sortie){
+      if(mediaSortie){try{mediaSource.disconnect(mediaSortie)}catch(e){}}
+      try{mediaSource.connect(sortie);mediaSortie=sortie}catch(e){info('Impossible d’ajouter le son à la vidéo')}
+    }
     mediaSon.currentTime=Math.min(+$('debut').value,Math.max(0,dureeSon()-.05));
     lecture=mediaSon;
     // play() est appelé immédiatement, dans le geste utilisateur, pour Safari iOS.
@@ -333,14 +337,25 @@ for(const n of ['pointerup','pointercancel'])addEventListener(n,e=>{if(!doigts.d
 
 // prises
 let i=0,gx=null;
-const media=(p,c)=>{const m=document.createElement(p.b.type.startsWith('video')?'video':'img');m.src=p.url+(c&&m.tagName==='VIDEO'?'#t=0.1':'');m.playsInline=true;if(m.tagName==='VIDEO'&&!c)m.controls=true;return m};
+const media=(p,c)=>{
+  const m=document.createElement(p.b.type.startsWith('video')?'video':'img');
+  m.src=p.url;
+  if(m.tagName==='VIDEO'){
+    m.playsInline=true;m.setAttribute('playsinline','');m.preload='auto';
+    if(c){m.muted=true;m.autoplay=true;m.loop=true;}
+    else m.controls=true;
+  }
+  return m;
+};
 function galerie(){
   $('galerie').hidden=false;$('plein').hidden=true;
   $('nb').textContent=prises.filter(p=>p.sel).length+' sélectionnées';
   $('grid').replaceChildren(...prises.map((p,n)=>{
     const d=document.createElement('div'),m=media(p,true),c=document.createElement('button');d.className='v';
     m.onclick=()=>voir(n);c.className='coche'+(p.sel?' on':'');c.textContent=p.sel?'✓':'';c.onclick=()=>{p.sel=!p.sel;galerie()};
-    d.append(m,c);return d}));
+    d.append(m,c);
+    if(m.tagName==='VIDEO'){const lire=m.play();if(lire&&lire.catch)lire.catch(()=>{});}
+    return d}));
 }
 function voir(n){
   if(!prises.length){galerie();return}
