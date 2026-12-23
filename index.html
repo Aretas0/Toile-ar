@@ -43,8 +43,9 @@ svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #bas{left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px}
 #bas button.on{background:#fff;color:#000}
 #zooms,#modes{display:flex;gap:6px}
-#snap{width:78px;height:78px;border-radius:50%;background:#fff;border:6px solid #fff6;background-clip:padding-box}
+#snap{width:78px;height:78px;border-radius:50%;background:#fff;border:6px solid #fff6;background-clip:padding-box;transition:transform .12s ease,box-shadow .12s ease}
 #snap.rec{background-color:#fe2c55}
+#snap.pressed{transform:scale(.88);box-shadow:0 0 0 8px #ffffff55}
 #mini{position:absolute;left:24px;bottom:18px;width:48px;height:48px;border:2px solid #fff;border-radius:10px;background:#333 center/cover;padding:0}
 #info{left:12px;right:70px;top:calc(76px + env(safe-area-inset-top));text-align:center;text-shadow:0 1px 3px #000;pointer-events:none}
 #compte{top:35%;left:0;right:0;text-align:center;font:700 110px sans-serif;pointer-events:none}
@@ -236,7 +237,7 @@ $('fichier').onchange=async e=>{
       const ac=ctx();son=await ac.decodeAudioData(await f.arrayBuffer());
     }
     $('nom').textContent=f.name;$('debut').max=Math.max(0,dureeSon()-1);$('debut').value=0;temps();$('son').hidden=false;
-    jouer();
+    info('Fichier chargé : appuie sur Écouter pour lancer la lecture');
     if(micro)B.micro.onclick();
   }catch(x){son=null;mediaSon=null;info('Fichier illisible ou sans piste audio exploitable')}
 };
@@ -248,6 +249,12 @@ $('retirer').onclick=()=>{stopSon();son=null;mediaSon=null;mediaSource=null;medi
 // capture
 const toile=document.createElement('canvas'),x=toile.getContext('2d');
 function taille(){toile.width=+S.q;toile.height=Math.round(+S.q*F.h/F.w/2)*2}
+async function attendreImageCamera(){
+  const v=video();if(!v)return;
+  if(v.readyState<2)await new Promise(r=>{v.addEventListener('loadeddata',r,{once:true});setTimeout(r,1000)});
+  if(v.requestVideoFrameCallback)await Promise.race([new Promise(r=>v.requestVideoFrameCallback(()=>r())),new Promise(r=>setTimeout(r,500))]);
+  else await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+}
 function dessiner(){
   const k=toile.width/F.w,s=scene();s.renderer.render(s.object3D,s.camera);
   x.fillStyle='#000';x.fillRect(0,0,toile.width,toile.height);
@@ -265,7 +272,7 @@ async function photo(){
   occupe=true;etats();await rebours();
   if(S.flash){if(S.face==='user'){$('flash').style.background=S.teinte;await attendre(600)}else{lampe(true);await attendre(500)}}
   const n=S.rafale?5:1;
-  for(let i=0;i<n;i++){taille();dessiner();ajouter(await blob());if(n>1)await attendre(150)}
+  for(let i=0;i<n;i++){await attendreImageCamera();taille();dessiner();ajouter(await blob());if(n>1)await attendre(150)}
   if(S.flash){lampe(false);$('flash').style.background=''}
   occupe=false;etats();
 }
@@ -295,20 +302,22 @@ const duree=()=>S.mode==='photo'?60:+S.mode;
 let y0,z0,long=null,appui=false,tenu=false,gliss=false;
 $('snap').onpointerdown=e=>{
   if(!pret()||occupe)return;
+  $('snap').classList.add('pressed');
   if(rec){$('snap').setPointerCapture(e.pointerId);appui=gliss=true;tenu=false;y0=e.clientY;z0=S.zoom;return}
   $('snap').setPointerCapture(e.pointerId);$('son').hidden=$('menu').hidden=true;if(son||mediaSon||micro)ctx();
   appui=true;tenu=false;y0=e.clientY;z0=S.zoom;
   if(S.mode==='photo'&&!S.live)long=setTimeout(()=>{tenu=true;filmer(60)},350);
 };
 $('snap').onpointermove=e=>{if(appui&&rec)zoomer(z0+(y0-e.clientY)/80)};
-$('snap').onpointerup=async()=>{
+$('snap').onpointerup=async e=>{
+  $('snap').classList.remove('pressed');
   if(!appui)return;appui=false;clearTimeout(long);
-  if(gliss){gliss=false;if(Math.abs(e.clientY-y0)<10)arreter();return}
-  if(tenu){arreter();return}
+  if(gliss){gliss=false;if(Math.abs(e.clientY-y0)<10)await arreter();return}
+  if(tenu){await arreter();return}
   if(S.mode==='photo'&&!S.live){photo();return}
   occupe=true;await rebours();occupe=false;filmer(S.live?3:duree());
 };
-$('snap').onpointercancel=()=>{appui=gliss=false;clearTimeout(long);if(tenu)arreter()};
+$('snap').onpointercancel=()=>{$('snap').classList.remove('pressed');appui=gliss=false;clearTimeout(long);if(tenu)arreter()};
 
 // toucher l'image : focus, luminosité, pincement
 const doigts=new Map();let ecart=0,py=0,l0=0,cache;
