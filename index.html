@@ -1,53 +1,325 @@
 <!DOCTYPE html>
-<html>
+<html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Toile vivante</title>
+<script>
+let S={q:'1080',fps:'30',face:'environment',format:'9:16',grille:false,mode:'photo',flash:false,retard:0,rafale:false,live:false,zoom:1,teinte:'#ffffff'};
+try{Object.assign(S,JSON.parse(localStorage.reg))}catch(e){}
+const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+navigator.mediaDevices.getUserMedia=c=>{
+  if(c.video){const w={720:1280,1080:1920,2160:3840}[S.q];
+    c={...c,video:{facingMode:S.face,width:{ideal:w},height:{ideal:w*9/16},frameRate:{ideal:+S.fps}}};}
+  return gum(c);
+};
+</script>
 <script src="https://cdn.jsdelivr.net/npm/aframe@1.4.2/dist/aframe.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+<style>
+html,body{margin:0;overflow:hidden;overscroll-behavior:none;touch-action:none;background:#000;color:#fff;font:14px sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+button,select{font:inherit;color:#fff;background:#0008;border:0;border-radius:30px;padding:10px 14px}
+button:disabled,option:disabled{opacity:.35}
+.p,.ecran{position:fixed;z-index:10}
+[hidden]{display:none!important}
+#cadre{z-index:5;pointer-events:none;box-shadow:0 0 0 200vmax #000}
+#cadre.g{background:linear-gradient(90deg,transparent 33.2%,#fff5 33.3%,transparent 33.5%,transparent 66.5%,#fff5 66.6%,transparent 66.8%),linear-gradient(transparent 33.2%,#fff5 33.3%,transparent 33.5%,transparent 66.5%,#fff5 66.6%,transparent 66.8%)}
+#voile{inset:0;z-index:4;pointer-events:none}
+#flash{inset:0;z-index:8;pointer-events:none}
+.haut{top:calc(12px + env(safe-area-inset-top))}
+#droite{right:8px;display:flex;flex-direction:column;gap:6px}
+#droite button{width:44px;height:44px;padding:9px}
+#droite button.on{color:#ffd60a}
+svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#bas{left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px}
+#bas button.on{background:#fff;color:#000}
+#snap{width:78px;height:78px;border-radius:50%;background:#fff;border:6px solid #fff6;background-clip:padding-box}
+#snap.rec{background-color:#fe2c55}
+#mini{position:absolute;left:24px;bottom:18px;width:48px;height:48px;border:2px solid #fff;border-radius:10px;background:#333 center/cover;padding:0}
+#info{left:12px;right:60px;top:calc(68px + env(safe-area-inset-top));text-align:center;text-shadow:0 1px 3px #000;pointer-events:none}
+#compte{top:35%;left:0;right:0;text-align:center;font:700 110px sans-serif;pointer-events:none}
+.boite{left:12px;right:12px;bottom:200px;background:#111e;border-radius:16px;padding:14px;text-align:center;z-index:15}
+.boite input{width:100%}
+#carre{width:76px;height:76px;border:1px solid #ffd60a;pointer-events:none;margin:-38px}
+#carre i{position:absolute;right:-16px;top:-14px;bottom:-14px;width:1px;background:#ffd60a}
+#carre b{position:absolute;right:-25px;transform:translateY(-50%);color:#ffd60a;font-size:20px;text-shadow:0 0 4px #000}
+.ecran{inset:0;z-index:20;background:#000;display:flex;flex-direction:column;gap:8px;padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom))}
+.ligne{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#grid{flex:1;overflow:auto;touch-action:pan-y;display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start}
+.v{position:relative;aspect-ratio:1}.v>*:first-child{width:100%;height:100%;object-fit:cover;border-radius:8px}
+.coche{position:absolute;right:6px;top:6px;width:30px;height:30px;padding:0;border:2px solid #fff}
+.coche.on{background:#ffd60a;color:#000}
+#grand{flex:1;min-height:0;position:relative}#grand>*{width:100%;height:100%;object-fit:contain}
+</style>
 </head>
-<body style="margin:0;overflow:hidden">
-<a-scene renderer="preserveDrawingBuffer: true" mindar-image="imageTargetSrc: ./targets.mind; filterMinCF: 0.0005; filterBeta: 500" vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
-  <a-assets>
-    <img id="symboles" src="2_symboles.png">
-    <img id="perso" src="3_personnage.png">
-    <img id="halo" src="4_halo.png">
-  </a-assets>
-  <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
-  <a-entity mindar-image-target="targetIndex: 0">
-    <a-plane src="#symboles" width="1" height="0.7434" position="0 0 0.06"
-      material="shader: flat; transparent: true; alphaTest: 0.1"
-      animation="property: position; to: 0 0.012 0.06; dir: alternate; loop: true; dur: 1800; easing: easeInOutSine"></a-plane>
-    <a-plane src="#perso" width="1" height="0.7434" position="0 0 0.12"
-      material="shader: flat; transparent: true; alphaTest: 0.1"></a-plane>
-    <a-plane src="#halo" width="1" height="0.7434" position="0 0 0.18"
-      material="shader: flat; transparent: true; alphaTest: 0.1"
-      animation="property: position; to: 0 0.025 0.18; dir: alternate; loop: true; dur: 1200; easing: easeInOutSine"></a-plane>
-  </a-entity>
+<body>
+<a-scene renderer="preserveDrawingBuffer: true" mindar-image="imageTargetSrc: ./targets.mind; filterMinCF: 0.0001; filterBeta: 10; warmupTolerance: 5; missTolerance: 10" vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+<a-assets><img id="symboles" src="2_symboles.png"><img id="perso" src="3_personnage.png"><img id="halo" src="4_halo.png"></a-assets>
+<a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+<a-entity mindar-image-target="targetIndex: 0">
+<a-plane src="#symboles" width="1" height="0.7434" position="0 0 0.06" material="shader: flat; transparent: true; alphaTest: 0.1" animation="property: position; to: 0 0.012 0.06; dir: alternate; loop: true; dur: 1800; easing: easeInOutSine"></a-plane>
+<a-plane src="#perso" width="1" height="0.7434" position="0 0 0.12" material="shader: flat; transparent: true; alphaTest: 0.1"></a-plane>
+<a-plane src="#halo" width="1" height="0.7434" position="0 0 0.18" material="shader: flat; transparent: true; alphaTest: 0.1" animation="property: position; to: 0 0.025 0.18; dir: alternate; loop: true; dur: 1200; easing: easeInOutSine"></a-plane>
+</a-entity>
 </a-scene>
-<button id="snap" style="position:fixed;z-index:10;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));padding:14px 24px;border:0;border-radius:30px;font-size:18px;background:#fff;color:#000">📸 Photo</button>
-<div id="vue" style="display:none;position:fixed;inset:0;z-index:20;background:#000;text-align:center;color:#fff;font-family:sans-serif">
-  <p>Appui long sur la photo pour l’enregistrer</p>
-  <img id="photo" style="max-width:100%;max-height:75%">
-  <p><button id="fermer" style="padding:12px 24px;font-size:16px">Fermer</button></p>
-</div>
+<div id="voile" class="p"></div><div id="cadre" class="p"></div><div id="flash" class="p"></div>
+<button id="fermer" class="p haut" style="left:10px">✕</button>
+<button id="bSon" class="p haut" style="left:50%;transform:translateX(-50%);white-space:nowrap">♪ Ajouter un son</button>
+<div id="droite" class="p haut"></div>
+<div id="info" class="p"></div><div id="compte" class="p"></div>
+<div id="carre" class="p" hidden><i></i><b>☀</b></div>
+<div id="menu" class="p boite" hidden>
+<p><button id="bLive"></button> <button id="bGrille"></button> <button id="bRaf"></button></p>
+<p>Format <select id="format"><option>9:16</option><option>4:3</option><option>1:1</option></select></p>
+<p>Qualité <select id="q"><option value="720">HD</option><option value="1080">Full HD</option><option value="2160">4K</option></select> Images/s <select id="fps"><option>30</option><option>60</option></select></p>
+<p id="reel"></p><button id="okMenu">OK</button></div>
+<div id="teintes" class="p boite" hidden></div>
+<div id="son" class="p boite" hidden><p id="nom"></p><input id="debut" type="range" min="0" value="0" step="0.5"><p id="temps"></p>
+<button id="ecouter">▶ Écouter</button> <button id="autre">Changer</button> <button id="retirer">Retirer</button> <button id="okSon">OK</button></div>
+<input id="fichier" type="file" accept="audio/*,video/*" hidden>
+<div id="bas" class="p"><div id="zooms"></div><div id="modes"></div><button id="snap" aria-label="Déclencheur"></button><button id="mini" aria-label="Mes prises"></button></div>
+<div id="galerie" class="ecran" hidden><div class="ligne"><button id="retour">✕</button><span id="nb"></span><button id="tout">Tout sélectionner</button></div><div id="grid"></div>
+<div class="ligne"><button id="suppr">Supprimer</button><button id="dl">Télécharger</button></div></div>
+<div id="plein" class="ecran" hidden><div class="ligne"><button id="pRetour">‹ Grille</button><span id="pos"></span><button id="pCoche">✓</button></div><div id="grand"></div>
+<button id="couper">Couper à la fin du son</button><div class="ligne"><button id="pSuppr">Supprimer</button><button id="pDl">Télécharger</button></div></div>
+<div id="alerte" class="p boite" hidden style="z-index:30"><p>La page va recharger. Télécharge tes prises, elles seront perdues.</p><button id="aDl">Télécharger</button> <button id="aGo">Recharger</button> <button id="aNon">Annuler</button></div>
 <script>
-document.getElementById('snap').onclick = () => {
-  const scene = document.querySelector('a-scene'), video = document.querySelector('video');
-  if (!video || !video.videoWidth) return;
-  const r = window.devicePixelRatio || 1, c = document.createElement('canvas');
-  c.width = innerWidth * r; c.height = innerHeight * r;
-  const x = c.getContext('2d'); x.scale(r, r);
-  scene.renderer.render(scene.object3D, scene.camera);
-  for (const el of [video, scene.canvas]) {
-    const b = el.getBoundingClientRect();
-    x.drawImage(el, b.left, b.top, b.width, b.height);
-  }
-  document.getElementById('photo').src = c.toDataURL('image/jpeg', 0.95);
-  document.getElementById('vue').style.display = 'block';
+const $=id=>document.getElementById(id), video=()=>document.querySelector('video'), scene=()=>document.querySelector('a-scene');
+const piste=()=>video()?.srcObject?.getVideoTracks()[0], caps=()=>piste()?.getCapabilities?.()||{};
+const attendre=ms=>new Promise(r=>setTimeout(r,ms)), pret=()=>video()?.videoWidth;
+const garder=()=>{try{localStorage.reg=JSON.stringify(S)}catch(e){}};
+const regler=o=>piste()?.applyConstraints({advanced:[o]}).catch(()=>{});
+let prises=[],micro=null,son=null,lecture=null,audio=null,rec=null,occupe=false,lum=0,t0,fin,iv;
+let vus={};try{vus=JSON.parse(sessionStorage.vus)||{};sessionStorage.removeItem('vus')}catch(e){}
+function info(t){$('info').textContent=t;clearTimeout(t0);t0=setTimeout(()=>$('info').textContent='',3000)}
+function alerter(k,t){vus[k]=(vus[k]||0)+1;if(vus[k]<=3)info(t)}
+
+const IC={tourner:'M4 10a8 8 0 0114-4M18 2v4h-4M20 14a8 8 0 01-14 4M6 22v-4h4',flash:'M13 2L5 14h6l-1 8 9-13h-6z',retard:'M12 6a8 8 0 100 16 8 8 0 000-16zM12 14l-3-4M9 2h6',rafale:'M4 8h12v12H4zM8 4h12v12',micro:'M9 5a3 3 0 016 0v6a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v4',plus:'M5 9l7 7 7-7'};
+const B={};
+for(const k in IC){const b=document.createElement('button');b.setAttribute('aria-label',k);b.innerHTML='<svg viewBox="0 0 24 24"><path d="'+IC[k]+'"/></svg>';$('droite').append(b);B[k]=b}
+function etats(){
+  B.flash.classList.toggle('on',S.flash);B.retard.classList.toggle('on',!!S.retard);B.rafale.classList.toggle('on',S.rafale);B.micro.classList.toggle('on',!!micro);
+  $('bLive').textContent='Live : '+(S.live?'oui':'non');$('bGrille').textContent='Grille : '+(S.grille?'oui':'non');$('bRaf').textContent='Rafale : '+(S.rafale?'oui':'non');
+  $('cadre').classList.toggle('g',S.grille);
+  for(const b of $('zooms').children)b.classList.toggle('on',+b.dataset.z===S.zoom);
+  for(const b of $('modes').children)b.classList.toggle('on',b.dataset.m===S.mode);
+  $('teintes').hidden=!(S.flash&&S.face==='user'&&!rec&&!occupe);
+  garder();
+}
+let F;
+function cadrer(){
+  const [a,b]=S.format.split(':').map(Number), r=S.format==='4:3'?3/4:a/b;
+  let w=innerWidth,h=w/r;if(h>innerHeight){h=innerHeight;w=h*r}
+  F={x:(innerWidth-w)/2,y:(innerHeight-h)/2,w,h};
+  Object.assign($('cadre').style,{left:F.x+'px',top:F.y+'px',width:w+'px',height:h+'px'});
+}
+addEventListener('resize',cadrer);
+function zoomer(z){
+  const c=caps().zoom;
+  S.zoom=Math.min(5,Math.max(c?Math.min(1,c.min):1,z));
+  const reel=c&&S.zoom>=c.min&&S.zoom<=c.max;
+  if(c)regler({zoom:reel?S.zoom:1});
+  for(const el of [video(),scene().canvas])el.style.scale=reel?1:Math.max(1,S.zoom);
+  if(S.zoom!==1)alerter('zoom','Garde la toile bien visible');
+  if(S.zoom<1)alerter('uw','Rapproche-toi de la toile si l’AR décroche');
+  etats();
+}
+for(const z of [.5,1,2]){const b=document.createElement('button');b.dataset.z=z;b.textContent=z+'×';b.onclick=()=>zoomer(z);$('zooms').append(b)}
+for(const [m,n] of [['60','60 s'],['15','15 s'],['photo','Photo']]){const b=document.createElement('button');b.dataset.m=m;b.textContent=n;b.onclick=()=>{S.mode=m;etats()};$('modes').append(b)}
+
+// lampe ou écran
+function lampe(on){
+  if(S.face!=='user'){if(caps().torch)regler({torch:on});return}
+  $('flash').style.background='';$('flash').style.boxShadow=on?'inset 0 0 0 36px '+S.teinte+', inset 0 0 90px 40px '+S.teinte:'';
+}
+for(const c of ['#ffffff','#ffd9a0','#ff8ac4','#7ab8ff','#b58cff']){const b=document.createElement('button');b.style.background=c;b.style.width='36px';b.style.height='36px';b.onclick=()=>{S.teinte=c;garder()};$('teintes').append(b)}
+const libre=document.createElement('input');libre.type='color';libre.value=S.teinte;libre.style.width='40px';libre.oninput=()=>{S.teinte=libre.value;garder()};$('teintes').append(libre);
+B.flash.onclick=()=>{S.flash=!S.flash;etats();if(S.flash)S.face==='user'?alerter('ecran','Monte la luminosité de ton écran'):alerter('flash','Les reflets peuvent gêner la détection')};
+B.retard.onclick=()=>{S.retard={0:3,3:5,5:10,10:0}[S.retard];info('Retardateur : '+(S.retard?S.retard+' s':'non'));etats()};
+B.rafale.onclick=$('bRaf').onclick=()=>{S.rafale=!S.rafale;info('Rafale : '+(S.rafale?'oui':'non'));etats()};
+B.micro.onclick=async()=>{
+  if(micro){micro.getTracks().forEach(t=>t.stop());micro=null}else try{micro=await gum({audio:true})}catch(e){info('Micro refusé')}
+  etats();
 };
-document.getElementById('fermer').onclick = () => document.getElementById('vue').style.display = 'none';
+B.plus.onclick=()=>{$('menu').hidden=!$('menu').hidden;const r=piste()?.getSettings();if(r)$('reel').textContent='Obtenu : '+r.width+'×'+r.height+', '+Math.round(r.frameRate)+' i/s'};
+$('okMenu').onclick=()=>$('menu').hidden=true;
+$('bLive').onclick=()=>{S.live=!S.live;etats()};
+$('bGrille').onclick=()=>{S.grille=!S.grille;etats()};
+$('format').value=S.format;$('q').value=S.q;$('fps').value=S.fps;
+$('format').onchange=()=>{S.format=$('format').value;cadrer();garder()};
+
+// rechargement
+let apres;
+function recharger(maj){
+  apres=()=>{Object.assign(S,maj);garder();try{sessionStorage.vus=JSON.stringify(vus)}catch(e){}prises=[];location.reload()};
+  prises.some(p=>!p.ok)?$('alerte').hidden=false:apres();
+}
+$('aGo').onclick=()=>apres();
+$('aNon').onclick=()=>{$('alerte').hidden=true;$('q').value=S.q;$('fps').value=S.fps};
+$('aDl').onclick=()=>telecharger(prises);
+$('q').onchange=$('fps').onchange=()=>{alerter('qual','La détection AR peut ralentir');recharger({q:$('q').value,fps:$('fps').value})};
+B.tourner.onclick=()=>{if(!rec)recharger({face:S.face==='user'?'environment':'user',zoom:1})};
+$('fermer').onclick=()=>history.length>1?history.back():close();
+addEventListener('beforeunload',e=>{if(prises.some(p=>!p.ok)){e.preventDefault();e.returnValue=''}});
+
+// son
+const ctx=()=>{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();return audio};
+const stopSon=()=>{try{lecture?.stop()}catch(e){}lecture=null};
+function jouer(sortie){stopSon();lecture=ctx().createBufferSource();lecture.buffer=son;lecture.connect(audio.destination);if(sortie)lecture.connect(sortie);lecture.start(0,+$('debut').value)}
+const temps=()=>$('temps').textContent='Début à '+$('debut').value+' s sur '+Math.round(son.duration)+' s';
+$('bSon').onclick=()=>son?$('son').hidden=false:$('fichier').click();
+$('autre').onclick=()=>$('fichier').click();
+$('fichier').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{son=await ctx().decodeAudioData(await f.arrayBuffer())}catch(x){info('Son illisible, essaie un autre fichier');return}
+  $('nom').textContent=f.name;$('debut').max=Math.max(0,son.duration-1);$('debut').value=0;temps();$('son').hidden=false;jouer();
+  if(micro)B.micro.onclick();
+};
+$('debut').oninput=()=>{stopSon();temps()};
+$('ecouter').onclick=()=>jouer();
+$('okSon').onclick=()=>{stopSon();$('son').hidden=true};
+$('retirer').onclick=()=>{stopSon();son=null;$('son').hidden=true};
+
+// capture
+const toile=document.createElement('canvas'),x=toile.getContext('2d');
+function taille(){toile.width=+S.q;toile.height=Math.round(+S.q*F.h/F.w/2)*2}
+function dessiner(){
+  const k=toile.width/F.w,s=scene();s.renderer.render(s.object3D,s.camera);
+  x.fillStyle='#000';x.fillRect(0,0,toile.width,toile.height);
+  for(const el of [video(),s.canvas]){const b=el.getBoundingClientRect();x.drawImage(el,(b.left-F.x)*k,(b.top-F.y)*k,b.width*k,b.height*k)}
+  if(lum){x.globalCompositeOperation=lum>0?'screen':'source-over';x.fillStyle=lum>0?'rgba(255,255,255,'+lum+')':'rgba(0,0,0,'+-lum+')';x.fillRect(0,0,toile.width,toile.height);x.globalCompositeOperation='source-over'}
+}
+const blob=()=>new Promise(r=>toile.toBlob(r,'image/jpeg',.95));
+function ajouter(b,court){
+  const p={b,court,url:URL.createObjectURL(b),ok:false,sel:false};prises.unshift(p);
+  if(!b.type.startsWith('video'))$('mini').style.backgroundImage='url('+p.url+')';
+  info('Ajouté à tes prises');
+}
+async function rebours(){for(let n=S.retard;n>0;n--){$('compte').textContent=n;await attendre(1000)}$('compte').textContent=''}
+async function photo(){
+  occupe=true;etats();await rebours();
+  if(S.flash){if(S.face==='user'){$('flash').style.background=S.teinte;await attendre(600)}else{lampe(true);await attendre(500)}}
+  const n=S.rafale?5:1;
+  for(let i=0;i<n;i++){taille();dessiner();ajouter(await blob());if(n>1)await attendre(150)}
+  if(S.flash){lampe(false);$('flash').style.background=''}
+  occupe=false;etats();
+}
+function filmer(max){
+  if(!window.MediaRecorder||!toile.captureStream){info('Vidéo non disponible sur ce navigateur');return}
+  stopSon();taille();dessiner();
+  const flux=toile.captureStream(+S.fps);
+  if(son||micro){const d=ctx().createMediaStreamDestination();if(micro)audio.createMediaStreamSource(micro).connect(d);flux.addTrack(d.stream.getAudioTracks()[0]);if(son)jouer(d)}
+  const type=['video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'video/webm';
+  const creer=()=>{const m=[],r=new MediaRecorder(flux,{mimeType:type,videoBitsPerSecond:S.q==='2160'?25e6:1e7});r.ondataavailable=e=>m.push(e.data);r.fini=new Promise(f=>r.onstop=()=>f(new Blob(m,{type})));r.start();return r};
+  const long=creer(),court=son?creer():null;rec=long;
+  let coupe=false;
+  if(court)lecture.onended=()=>{if(rec===long&&court.state==='recording'){coupe=true;court.stop()}};
+  long.court=()=>{if(court&&court.state==='recording')court.stop();return coupe?court.fini:null};
+  if(S.flash)lampe(true);
+  $('snap').classList.add('rec');etats();
+  const debut=Date.now();iv=setInterval(()=>$('info').textContent='● '+Math.round((Date.now()-debut)/1000)+' s',250);
+  (function boucle(){if(rec===long){dessiner();requestAnimationFrame(boucle)}})();
+  fin=setTimeout(arreter,max*1000);
+}
+async function arreter(){
+  if(!rec)return;const r=rec;rec=null;clearTimeout(fin);clearInterval(iv);
+  const c=r.court();r.stop();stopSon();lampe(false);$('snap').classList.remove('rec');
+  ajouter(await r.fini,c&&await c);etats();
+}
+const duree=()=>S.mode==='photo'?60:+S.mode;
+let y0,z0,long=null,appui=false,tenu=false,gliss=false;
+$('snap').onpointerdown=e=>{
+  if(!pret()||occupe)return;
+  if(rec){$('snap').setPointerCapture(e.pointerId);appui=gliss=true;tenu=false;y0=e.clientY;z0=S.zoom;return}
+  $('snap').setPointerCapture(e.pointerId);$('son').hidden=$('menu').hidden=true;if(son||micro)ctx();
+  appui=true;tenu=false;y0=e.clientY;z0=S.zoom;
+  if(S.mode==='photo'&&!S.live)long=setTimeout(()=>{tenu=true;filmer(60)},350);
+};
+$('snap').onpointermove=e=>{if(appui&&rec)zoomer(z0+(y0-e.clientY)/80)};
+$('snap').onpointerup=async()=>{
+  if(!appui)return;appui=false;clearTimeout(long);
+  if(gliss){gliss=false;if(Math.abs(e.clientY-y0)<10)arreter();return}
+  if(tenu){arreter();return}
+  if(S.mode==='photo'&&!S.live){photo();return}
+  occupe=true;await rebours();occupe=false;filmer(S.live?3:duree());
+};
+$('snap').onpointercancel=()=>{appui=gliss=false;clearTimeout(long);if(tenu)arreter()};
+
+// toucher l'image : focus, luminosité, pincement
+const doigts=new Map();let ecart=0,py=0,l0=0,cache;
+function eclairer(v){
+  lum=Math.max(-.5,Math.min(.5,v));const c=caps().exposureCompensation;
+  if(c){regler({exposureCompensation:lum>0?lum*2*c.max:-lum*2*c.min});lum=0}
+  else{$('voile').style.background=lum>0?'rgba(255,255,255,'+lum+')':'rgba(0,0,0,'+-lum+')';$('voile').style.mixBlendMode=lum>0?'screen':'normal'}
+}
+addEventListener('pointerdown',e=>{
+  if(e.target.closest('button,select,input,.boite,.ecran')||!pret())return;
+  doigts.set(e.pointerId,e);$('menu').hidden=true;
+  if(doigts.size>1)return;
+  py=e.clientY;l0=+$('carre').dataset.v||0;clearTimeout(cache);
+  if($('carre').hidden){$('carre').hidden=false;$('carre').style.left=e.clientX+'px';$('carre').style.top=e.clientY+'px';
+    if(caps().focusMode?.includes('single-shot'))regler({focusMode:'single-shot',pointsOfInterest:[{x:e.clientX/innerWidth,y:e.clientY/innerHeight}]});
+    else alerter('focus','Focus automatique')}
+});
+addEventListener('pointermove',e=>{
+  if(!doigts.has(e.pointerId))return;doigts.set(e.pointerId,e);
+  if(doigts.size===2){const [a,b]=[...doigts.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(ecart)zoomer(S.zoom*d/ecart);ecart=d;return}
+  if(Math.abs(e.clientY-py)<8)return;
+  const v=Math.max(-.5,Math.min(.5,l0+(py-e.clientY)/250));$('carre').dataset.v=v;
+  $('carre').querySelector('b').style.top=(50-v*120)+'%';eclairer(v);alerter('lum','Trop sombre ou trop clair, l’AR peut décrocher');
+});
+for(const n of ['pointerup','pointercancel'])addEventListener(n,e=>{if(!doigts.delete(e.pointerId))return;ecart=0;cache=setTimeout(()=>$('carre').hidden=true,3000)});
+
+// prises
+let i=0,gx=null;
+const media=(p,c)=>{const m=document.createElement(p.b.type.startsWith('video')?'video':'img');m.src=p.url+(c&&m.tagName==='VIDEO'?'#t=0.1':'');m.playsInline=true;if(m.tagName==='VIDEO'&&!c)m.controls=true;return m};
+function galerie(){
+  $('galerie').hidden=false;$('plein').hidden=true;
+  $('nb').textContent=prises.filter(p=>p.sel).length+' sélectionnées';
+  $('grid').replaceChildren(...prises.map((p,n)=>{
+    const d=document.createElement('div'),m=media(p,true),c=document.createElement('button');d.className='v';
+    m.onclick=()=>voir(n);c.className='coche'+(p.sel?' on':'');c.textContent=p.sel?'✓':'';c.onclick=()=>{p.sel=!p.sel;galerie()};
+    d.append(m,c);return d}));
+}
+function voir(n){
+  if(!prises.length){galerie();return}
+  i=(n+prises.length)%prises.length;const p=prises[i];$('plein').hidden=false;
+  $('grand').replaceChildren(media(p));$('pos').textContent=(i+1)+' / '+prises.length;
+  $('pCoche').style.color=p.sel?'#ffd60a':'#fff';$('couper').hidden=!p.court;
+}
+async function telecharger(liste){
+  if(!liste.length){info('Sélectionne au moins une prise');return}
+  const f=liste.map((p,n)=>new File([p.b],'toile-'+Date.now()+'-'+n+'.'+(p.b.type.includes('mp4')?'mp4':p.b.type.includes('webm')?'webm':'jpg'),{type:p.b.type}));
+  if(navigator.canShare?.({files:f})){try{await navigator.share({files:f})}catch(e){return}}
+  else for(const y of f){const a=document.createElement('a');a.href=URL.createObjectURL(y);a.download=y.name;a.click()}
+  liste.forEach(p=>p.ok=true);
+}
+const supprimer=l=>l.length&&confirm('Supprimer '+l.length+' prise(s) ?')&&(prises=prises.filter(p=>!l.includes(p)),$('mini').style.backgroundImage='',true);
+$('mini').onclick=galerie;
+$('retour').onclick=()=>$('galerie').hidden=true;
+$('tout').onclick=()=>{const v=!prises.every(p=>p.sel);prises.forEach(p=>p.sel=v);galerie()};
+$('dl').onclick=()=>telecharger(prises.filter(p=>p.sel));
+$('suppr').onclick=()=>{if(supprimer(prises.filter(p=>p.sel)))galerie()};
+$('pRetour').onclick=galerie;
+$('pCoche').onclick=()=>{prises[i].sel=!prises[i].sel;voir(i)};
+$('pDl').onclick=()=>telecharger([prises[i]]);
+$('pSuppr').onclick=()=>{if(supprimer([prises[i]]))voir(i)};
+$('couper').onclick=()=>{const p=prises[i];p.b=p.court;p.court=null;p.ok=false;URL.revokeObjectURL(p.url);p.url=URL.createObjectURL(p.b);voir(i)};
+$('grand').onpointerdown=e=>gx=e.clientX;
+$('grand').onpointerup=e=>{const d=e.clientX-gx;if(gx!==null&&Math.abs(d)>50)voir(i+(d<0?1:-1));gx=null};
+
+cadrer();etats();
+const attente=setInterval(async()=>{
+  if(!pret()||!piste())return;clearInterval(attente);
+  const c=caps();
+  B.flash.disabled=S.face!=='user'&&!c.torch;
+  $('zooms').children[0].disabled=!(c.zoom&&c.zoom.min<1);
+  $('q').options[2].disabled=!(Math.max(c.width?.max||0,c.height?.max||0)>=3840);
+  $('fps').options[1].disabled=!(c.frameRate?.max>=60);
+  if(S.zoom!==1)zoomer(S.zoom);
+  try{micro=await gum({audio:true})}catch(e){}
+  etats();
+},400);
 </script>
 </body>
 </html>
