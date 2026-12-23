@@ -60,10 +60,14 @@ svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .coche{position:absolute;right:6px;top:6px;width:30px;height:30px;padding:0;border:2px solid #fff}
 .coche.on{background:#ffd60a;color:#000}
 #grand{flex:1;min-height:0;position:relative}#grand>*{width:100%;height:100%;object-fit:contain}
+/* Aperçu caméra MindAR : vidéo en dessous, rendu AR transparent au-dessus. */
+body>video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;height:100dvh!important;object-fit:cover!important;z-index:0!important;background:transparent!important}
+a-scene{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;height:100dvh!important;z-index:1!important;background:transparent!important;pointer-events:none!important}
+a-scene canvas{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;z-index:1!important;background:transparent!important;pointer-events:none!important}
 </style>
 </head>
 <body>
-<a-scene renderer="preserveDrawingBuffer: true" mindar-image="imageTargetSrc: ./targets.mind; filterMinCF: 0.0001; filterBeta: 10; warmupTolerance: 5; missTolerance: 10" vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+<a-scene embedded renderer="alpha: true; antialias: true; preserveDrawingBuffer: true" mindar-image="imageTargetSrc: ./targets.mind; filterMinCF: 0.0001; filterBeta: 10; warmupTolerance: 5; missTolerance: 10" vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
 <a-assets><img id="symboles" src="2_symboles.png"><img id="perso" src="3_personnage.png"><img id="halo" src="4_halo.png"></a-assets>
 <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
 <a-entity mindar-image-target="targetIndex: 0">
@@ -177,17 +181,44 @@ $('fermer').onclick=()=>history.length>1?history.back():close();
 addEventListener('beforeunload',e=>{if(prises.some(p=>!p.ok)){e.preventDefault();e.returnValue=''}});
 
 // son
-const ctx=()=>{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();return audio};
+const ctx=()=>{
+  const AudioCtx=window.AudioContext||window.webkitAudioContext;
+  if(!AudioCtx)throw new Error('AudioContext indisponible');
+  audio=audio||new AudioCtx();
+  if(audio.state!=='running')audio.resume().catch(()=>{});
+  return audio;
+};
 const stopSon=()=>{try{lecture?.stop()}catch(e){}lecture=null};
-function jouer(sortie){stopSon();lecture=ctx().createBufferSource();lecture.buffer=son;lecture.connect(audio.destination);if(sortie)lecture.connect(sortie);lecture.start(0,+$('debut').value)}
+function jouer(sortie){
+  if(!son)return;
+  stopSon();
+  let ac,source;
+  try{
+    ac=ctx();source=ac.createBufferSource();source.buffer=son;
+    source.connect(ac.destination);if(sortie)source.connect(sortie);
+    lecture=source;
+    const demarrer=()=>{
+      if(lecture!==source)return;
+      try{source.start(0,Math.min(+$('debut').value,Math.max(0,son.duration-.01)))}
+      catch(e){info('Impossible de lire ce fichier audio')}
+    };
+    if(ac.state==='running')demarrer();
+    else ac.resume().then(demarrer).catch(()=>info('Autorise la lecture audio puis réessaie'));
+  }catch(e){info('Lecture audio indisponible sur ce navigateur')}
+}
 const temps=()=>$('temps').textContent='Début à '+$('debut').value+' s sur '+Math.round(son.duration)+' s';
 $('bSon').onclick=()=>son?$('son').hidden=false:$('fichier').click();
 $('autre').onclick=()=>$('fichier').click();
 $('fichier').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;
-  try{son=await ctx().decodeAudioData(await f.arrayBuffer())}catch(x){info('Son illisible, essaie un autre fichier');return}
-  $('nom').textContent=f.name;$('debut').max=Math.max(0,son.duration-1);$('debut').value=0;temps();$('son').hidden=false;jouer();
-  if(micro)B.micro.onclick();
+  try{
+    const ac=ctx();
+    son=await ac.decodeAudioData(await f.arrayBuffer());
+    $('nom').textContent=f.name;$('debut').max=Math.max(0,son.duration-1);$('debut').value=0;temps();$('son').hidden=false;
+    jouer();
+    if(micro)B.micro.onclick();
+  }catch(x){info('Son illisible ou lecture audio bloquée, essaie un autre fichier')}
+  finally{e.target.value=''}
 };
 $('debut').oninput=()=>{stopSon();temps()};
 $('ecouter').onclick=()=>jouer();
