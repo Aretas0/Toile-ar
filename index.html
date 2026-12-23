@@ -96,12 +96,13 @@ a-scene canvas{position:absolute!important;inset:0!important;width:100%!importan
 <button id="couper">Couper à la fin du son</button><div class="ligne"><button id="pSuppr">Supprimer</button><button id="pDl">Télécharger</button></div></div>
 <div id="alerte" class="p boite" hidden style="z-index:30"><p>La page va recharger. Télécharge tes prises, elles seront perdues.</p><button id="aDl">Télécharger</button> <button id="aGo">Recharger</button> <button id="aNon">Annuler</button></div>
 <script>
-const $=id=>document.getElementById(id), video=()=>document.querySelector('video'), scene=()=>document.querySelector('a-scene');
+const $=id=>document.getElementById(id), video=()=>document.querySelector('body>video'), scene=()=>document.querySelector('a-scene');
 const piste=()=>video()?.srcObject?.getVideoTracks()[0], caps=()=>piste()?.getCapabilities?.()||{};
 const attendre=ms=>new Promise(r=>setTimeout(r,ms)), pret=()=>video()?.videoWidth;
 const garder=()=>{try{localStorage.reg=JSON.stringify(S)}catch(e){}};
 const regler=o=>piste()?.applyConstraints({advanced:[o]}).catch(()=>{});
 let prises=[],micro=null,son=null,lecture=null,audio=null,rec=null,occupe=false,lum=0,t0,fin,iv;
+let compteActif=false,annulerCompte=false;
 let vus={};try{vus=JSON.parse(sessionStorage.vus)||{};sessionStorage.removeItem('vus')}catch(e){}
 function info(t){$('info').textContent=t;clearTimeout(t0);t0=setTimeout(()=>$('info').textContent='',3000)}
 function alerter(k,t){vus[k]=(vus[k]||0)+1;if(vus[k]<=3)info(t)}
@@ -250,10 +251,24 @@ $('retirer').onclick=()=>{stopSon();son=null;mediaSon=null;mediaSource=null;medi
 const toile=document.createElement('canvas'),x=toile.getContext('2d');
 function taille(){toile.width=+S.q;toile.height=Math.round(+S.q*F.h/F.w/2)*2}
 async function attendreImageCamera(){
-  const v=video();if(!v)return;
-  if(v.readyState<2)await new Promise(r=>{v.addEventListener('loadeddata',r,{once:true});setTimeout(r,1000)});
-  if(v.requestVideoFrameCallback)await Promise.race([new Promise(r=>v.requestVideoFrameCallback(()=>r())),new Promise(r=>setTimeout(r,500))]);
-  else await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  const v=video();
+  if(!v)throw new Error('Flux caméra introuvable');
+  const limite=Date.now()+3000;
+  while(Date.now()<limite){
+    if(v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0){
+      if(v.requestVideoFrameCallback){
+        await Promise.race([
+          new Promise(r=>v.requestVideoFrameCallback(()=>r())),
+          new Promise(r=>setTimeout(r,500))
+        ]);
+      }else{
+        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      }
+      if(v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0)return;
+    }
+    await attendre(50);
+  }
+  throw new Error('Image caméra indisponible');
 }
 function dessiner(){
   const k=toile.width/F.w,s=scene(),v=video();
@@ -261,7 +276,7 @@ function dessiner(){
   s.renderer.setClearColor(0x000000,0);
   s.renderer.render(s.object3D,s.camera);
   x.fillStyle='#000';x.fillRect(0,0,toile.width,toile.height);
-  if(v&&v.readyState>=2){const b=v.getBoundingClientRect();x.drawImage(v,(b.left-F.x)*k,(b.top-F.y)*k,b.width*k,b.height*k)}
+  if(v&&v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0){const b=v.getBoundingClientRect();x.drawImage(v,(b.left-F.x)*k,(b.top-F.y)*k,b.width*k,b.height*k)}
   const ar=s.canvas,b=ar.getBoundingClientRect();
   x.drawImage(ar,(b.left-F.x)*k,(b.top-F.y)*k,b.width*k,b.height*k);
   if(lum){x.globalCompositeOperation=lum>0?'screen':'source-over';x.fillStyle=lum>0?'rgba(255,255,255,'+lum+')':'rgba(0,0,0,'+-lum+')';x.fillRect(0,0,toile.width,toile.height);x.globalCompositeOperation='source-over'}
@@ -272,14 +287,42 @@ function ajouter(b,court){
   if(!b.type.startsWith('video'))$('mini').style.backgroundImage='url('+p.url+')';
   info('Ajouté à tes prises');
 }
-async function rebours(){for(let n=S.retard;n>0;n--){$('compte').textContent=n;await attendre(1000)}$('compte').textContent=''}
+async function rebours(){
+  annulerCompte=false;
+  compteActif=S.retard>0;
+  for(let n=S.retard;n>0;n--){
+    if(annulerCompte){$('compte').textContent='';compteActif=false;return false}
+    $('compte').textContent=n;
+    // Vérifier régulièrement le second appui pour annuler sans attendre la fin de la seconde.
+    for(let ecoule=0;ecoule<1000;ecoule+=50){
+      await attendre(50);
+      if(annulerCompte){$('compte').textContent='';compteActif=false;return false}
+    }
+  }
+  $('compte').textContent='';
+  compteActif=false;
+  return !annulerCompte;
+}
 async function photo(){
-  occupe=true;etats();await rebours();
-  if(S.flash){if(S.face==='user'){$('flash').style.background=S.teinte;await attendre(600)}else{lampe(true);await attendre(500)}}
-  const n=S.rafale?5:1;
-  for(let i=0;i<n;i++){await attendreImageCamera();taille();dessiner();ajouter(await blob());if(n>1)await attendre(150)}
-  if(S.flash){lampe(false);$('flash').style.background=''}
-  occupe=false;etats();
+  occupe=true;etats();
+  try{
+    if(!await rebours())return;
+    if(S.flash){if(S.face==='user'){$('flash').style.background=S.teinte;await attendre(600)}else{lampe(true);await attendre(500)}}
+    const n=S.rafale?5:1;
+    for(let i=0;i<n;i++){
+      await attendreImageCamera();
+      taille();dessiner();
+      const image=await blob();
+      if(!image)throw new Error('Création de l’image impossible');
+      ajouter(image);
+      if(n>1&&i<n-1)await attendre(200);
+    }
+  }catch(e){
+    info(e.message==='Image caméra indisponible'?'Caméra indisponible : photo annulée':'Impossible de créer la photo');
+  }finally{
+    if(S.flash){lampe(false);$('flash').style.background=''}
+    compteActif=false;occupe=false;etats();
+  }
 }
 function filmer(max){
   if(!window.MediaRecorder||!toile.captureStream){info('Vidéo non disponible sur ce navigateur');return}
@@ -306,6 +349,7 @@ async function arreter(){
 const duree=()=>S.mode==='photo'?60:+S.mode;
 let y0,z0,long=null,appui=false,tenu=false,gliss=false;
 $('snap').onpointerdown=e=>{
+  if(compteActif){annulerCompte=true;info('Retardateur annulé');return}
   if(!pret()||occupe)return;
   $('snap').classList.add('pressed');
   if(rec){$('snap').setPointerCapture(e.pointerId);appui=gliss=true;tenu=false;y0=e.clientY;z0=S.zoom;return}
@@ -320,7 +364,11 @@ $('snap').onpointerup=async e=>{
   if(gliss){gliss=false;if(Math.abs(e.clientY-y0)<10)await arreter();return}
   if(tenu){await arreter();return}
   if(S.mode==='photo'&&!S.live){photo();return}
-  occupe=true;await rebours();occupe=false;filmer(S.live?3:duree());
+  occupe=true;
+  const continuer=await rebours();
+  occupe=false;etats();
+  if(!continuer)return;
+  filmer(S.live?3:duree());
 };
 $('snap').onpointercancel=()=>{$('snap').classList.remove('pressed');appui=gliss=false;clearTimeout(long);if(tenu)arreter()};
 
