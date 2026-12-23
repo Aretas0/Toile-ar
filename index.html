@@ -68,7 +68,7 @@ a-scene canvas{position:absolute!important;inset:0!important;width:100%!importan
 </style>
 </head>
 <body>
-<a-scene renderer="preserveDrawingBuffer: true" mindar-image="imageTargetSrc: ./targets.mind; filterMinCF: 0.0001; filterBeta: 10; warmupTolerance: 5; missTolerance: 10" vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+<a-scene renderer="preserveDrawingBuffer: true; alpha: true" mindar-image="imageTargetSrc: ./targets.mind; filterMinCF: 0.0001; filterBeta: 10; warmupTolerance: 5; missTolerance: 10" vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
 <a-assets><img id="symboles" src="2_symboles.png"><img id="perso" src="3_personnage.png"><img id="halo" src="4_halo.png"></a-assets>
 <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
 <a-entity mindar-image-target="targetIndex: 0">
@@ -256,9 +256,14 @@ async function attendreImageCamera(){
   else await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
 }
 function dessiner(){
-  const k=toile.width/F.w,s=scene();s.renderer.render(s.object3D,s.camera);
+  const k=toile.width/F.w,s=scene(),v=video();
+  // Le canvas AR doit rester transparent pour laisser apparaître la caméra dessous.
+  s.renderer.setClearColor(0x000000,0);
+  s.renderer.render(s.object3D,s.camera);
   x.fillStyle='#000';x.fillRect(0,0,toile.width,toile.height);
-  for(const el of [video(),s.canvas]){const b=el.getBoundingClientRect();x.drawImage(el,(b.left-F.x)*k,(b.top-F.y)*k,b.width*k,b.height*k)}
+  if(v&&v.readyState>=2){const b=v.getBoundingClientRect();x.drawImage(v,(b.left-F.x)*k,(b.top-F.y)*k,b.width*k,b.height*k)}
+  const ar=s.canvas,b=ar.getBoundingClientRect();
+  x.drawImage(ar,(b.left-F.x)*k,(b.top-F.y)*k,b.width*k,b.height*k);
   if(lum){x.globalCompositeOperation=lum>0?'screen':'source-over';x.fillStyle=lum>0?'rgba(255,255,255,'+lum+')':'rgba(0,0,0,'+-lum+')';x.fillRect(0,0,toile.width,toile.height);x.globalCompositeOperation='source-over'}
 }
 const blob=()=>new Promise(r=>toile.toBlob(r,'image/jpeg',.95));
