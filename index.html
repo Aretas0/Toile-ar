@@ -770,5 +770,948 @@ function verifier(){
 verifier();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
+<!-- ===== Ajouts Toile vivante (bloc ajouté, le code d'origine au-dessus est inchangé) ===== -->
+<style>
+/* compteur de sélection centré, visible seulement si au moins une prise */
+#galerie>.ligne:first-child{position:relative}
+#nb{position:absolute;left:50%;translate:-50% 0;pointer-events:none;white-space:nowrap}
+/* tap sur le média : les icônes disparaissent, seul le média reste */
+#plein.sansIcones :is(.ligne,#barre,#couper,#outilsBtn){opacity:0;pointer-events:none}
+#plein :is(.ligne,#barre,#couper,#outilsBtn){transition:opacity .18s}
+#grand>*{will-change:transform}
+#grand .voisin{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+/* timecode de l'image clé au-dessus de la timeline */
+#tc{position:fixed;z-index:30;padding:4px 10px;border-radius:8px;background:#3a3540e6;color:#fff;font-size:14px;pointer-events:none;translate:-50% 0}
+#tete{transition:none}
+/* bouton outils + panneau d'édition, dans le thème existant */
+#outilsBtn{border:.5px solid #ffffff40;background:#1a1a1ae6;height:46px;min-width:46px;padding:12px;border-radius:23px;box-sizing:border-box}
+#panneau{position:absolute;z-index:5;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));border-radius:28px;background:#2c2c2ee8;border:.7px solid #ffffff59;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);padding:12px;max-height:52dvh;overflow:auto;touch-action:pan-y}
+#panneau .rangee{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+#panneau button{font-size:12px;padding:8px 12px}
+#panneau button.on{color:#ffd60a}
+#panneau input[type=text]{flex:1;min-width:110px;font:inherit;color:#fff;background:#26222c;border:0;border-radius:20px;padding:9px 13px}
+#panneau input[type=range]{flex:1;min-width:80px;accent-color:#ffd60a}
+#panneau select{font-size:12px;padding:8px}
+#panneau .pastille{width:30px;height:30px;padding:0;border-radius:50%;border:2px solid #ffffff59}
+#panneau .pastille.on{border-color:#ffd60a}
+#panneau label{font-size:11px;opacity:.8}
+#prog{height:6px;border-radius:6px;background:#555;overflow:hidden;margin:8px 0}
+#prog i{display:block;height:100%;width:0;background:#ffd60a}
+/* calques d'édition posés sur le média affiché */
+#calque{position:absolute;z-index:3;touch-action:none}
+#calque canvas{position:absolute;inset:0;width:100%;height:100%}
+#calque .txt{position:absolute;translate:-50% -50%;white-space:nowrap;cursor:move;text-shadow:0 1px 4px #0008;padding:2px 6px}
+#calque .txt.sel{outline:1.5px dashed #ffd60a;border-radius:6px}
+#calque .stk{position:absolute;translate:-50% -50%;cursor:move}
+#calque .stk.sel{outline:1.5px dashed #ffd60a}
+#signature{position:absolute;left:4%;bottom:3%;z-index:4;color:#fff;font:600 15px sans-serif;text-shadow:0 1px 4px #000;pointer-events:none}
+#cadreRogne{position:absolute;z-index:4;border:2px solid #ffd60a;box-shadow:0 0 0 200vmax #000a;cursor:move;touch-action:none}
+#cadreRogne i{position:absolute;right:-14px;bottom:-14px;width:28px;height:28px;border-radius:50%;background:#ffd60a;cursor:nwse-resize}
+#voileRestaure{position:fixed;inset:0;z-index:40;background:#000}
+</style>
+<script>
+/* ===== Ajouts : audio, gestes du viewer, sélection, timeline, restauration,
+   outils d'édition et filtres. Rien ci-dessus n'est modifié. ===== */
+(() => {
+'use strict';
+const q = s => document.querySelector(s);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const plein = $('plein'), grand = $('grand'), grille = $('grid');
+
+/* ---------- 3. Anti-zoom de la page (le zoom média est géré plus bas) ---------- */
+for (const n of ['gesturestart', 'gesturechange', 'gestureend'])
+  document.addEventListener(n, e => e.preventDefault(), { passive: false });
+document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
+
+/* ---------- 1. Audio : synchroniser l'icône muet, débloquer au premier geste.
+   Les boutons volume physiques ne sont pas détectables depuis un site web :
+   on réagit donc à l'état réel de la vidéo (volumechange). ---------- */
+document.addEventListener('volumechange', e => {
+  const v = e.target;
+  if (!v || v.tagName !== 'VIDEO') return;
+  try {
+    if (v.volume === 0 && !v.muted) v.muted = true; // volume à 0 = muet
+    if (grand.contains(v)) $('muet').innerHTML = HP(v.muted || v.volume === 0);
+    if (v.id === 'eVue') $('eMuet').innerHTML = HP(v.muted || v.volume === 0);
+  } catch (err) {}
+}, true);
+let audioDebloque = false;
+document.addEventListener('pointerdown', () => {
+  if (audioDebloque) return; audioDebloque = true;
+  try { ctx(); } catch (e) {} // crée/reprend l'AudioContext dans le geste
+}, true);
+
+/* ---------- 7. Compteur « N select. » centré, seulement si N >= 1 ---------- */
+const nb = $('nb');
+function majCompteur() {
+  const n = prises.filter(p => p.sel).length;
+  const t = n ? n + ' select.' : '';
+  if (nb.textContent !== t) nb.textContent = t;
+  nb.style.visibility = n ? 'visible' : 'hidden';
+}
+new MutationObserver(majCompteur).observe(nb, { childList: true, characterData: true, subtree: true });
+
+/* ---------- État + prises persistants (IndexedDB) : arrière-plan, hors ligne ---------- */
+const ETAT_CLE = 'toile-etat';
+let ecran = 'camera'; // camera | galerie | plein | edit
+function sauverEtat() {
+  try {
+    localStorage.setItem(ETAT_CLE, JSON.stringify({
+      ecran, i, t: Date.now(),
+      sel: prises.map((p, n) => p.sel ? n : -1).filter(n => n >= 0),
+      fav: prises.map((p, n) => p.fav ? n : -1).filter(n => n >= 0)
+    }));
+  } catch (e) {}
+}
+function lireEtat() { try { return JSON.parse(localStorage.getItem(ETAT_CLE)); } catch (e) { return null; } }
+// compteur de rechargements : plus de 3 en 30 s = restauration directe, sans écran intermédiaire
+let rechargements = [];
+try { rechargements = JSON.parse(sessionStorage.getItem('toile-rech') || '[]'); } catch (e) {}
+rechargements = rechargements.filter(t => Date.now() - t < 30000);
+rechargements.push(Date.now());
+try { sessionStorage.setItem('toile-rech', JSON.stringify(rechargements)); } catch (e) {}
+const restaurationDirecte = rechargements.length > 3;
+
+const idb = () => new Promise((ok, ko) => {
+  const r = indexedDB.open('toile-vivante', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('prises');
+  r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+});
+async function sauverPrises() {
+  try {
+    const db = await idb();
+    const recs = prises.map(p => ({ b: p.b, court: p.court || null, orig: p.orig || null, court0: p.court0 || null,
+      d: p.d || null, od: p.od || null, a: p.a ?? null, z: p.z ?? null, ok: !!p.ok, sel: !!p.sel, fav: !!p.fav, date: p.date || null }));
+    await new Promise((ok, ko) => {
+      const tx = db.transaction('prises', 'readwrite');
+      tx.objectStore('prises').put(recs, 'tout');
+      tx.oncomplete = ok; tx.onerror = () => ko(tx.error);
+    });
+  } catch (e) {}
+}
+async function chargerPrises() {
+  try {
+    const db = await idb();
+    const recs = await new Promise((ok, ko) => {
+      const rq = db.transaction('prises').objectStore('prises').get('tout');
+      rq.onsuccess = () => ok(rq.result); rq.onerror = () => ko(rq.error);
+    });
+    if (!Array.isArray(recs) || !recs.length || prises.length) return false;
+    for (const r of recs) {
+      if (!r || !r.b) continue;
+      prises.push({ ...r, url: URL.createObjectURL(r.b) });
+    }
+    const photo = prises.find(p => !p.b.type.startsWith('video'));
+    if (photo) $('mini').style.backgroundImage = 'url(' + photo.url + ')';
+    return prises.length > 0;
+  } catch (e) { return false; }
+}
+let signaturePrises = '';
+setInterval(() => { // sauvegarde dès qu'une prise change (ajout, suppression, coupe…)
+  const s = prises.map(p => p.b.size + (p.sel ? 's' : '') + (p.fav ? 'f' : '') + (p.ok ? 'o' : '')).join('|');
+  if (s !== signaturePrises) { signaturePrises = s; sauverPrises(); sauverEtat(); }
+}, 1500);
+addEventListener('pagehide', () => { sauverEtat(); sauverPrises(); });
+
+/* Envelopper voir/galerie/ajouter sans toucher au texte d'origine */
+const voirOrig = voir, galerieOrig = galerie, ajouterOrig = ajouter;
+let zoomMedia = 1, panX = 0, panY = 0;
+function appliquerTransform(el) {
+  if (el) el.style.transform = 'translate(' + panX + 'px,' + panY + 'px) scale(' + zoomMedia + ')';
+}
+voir = function (n) {
+  ecran = 'plein'; zoomMedia = 1; panX = panY = 0;
+  plein.classList.remove('sansIcones');
+  fermerPanneau();
+  voirOrig(n);
+  majCompteur(); sauverEtat();
+  brancherMedia();
+};
+galerie = function () {
+  ecran = 'galerie';
+  plein.classList.remove('sansIcones');
+  fermerPanneau();
+  galerieOrig();
+  majCompteur(); sauverEtat();
+};
+ajouter = function (b, court, d) {
+  ajouterOrig(b, court, d);
+  if (prises[0]) prises[0].date = Date.now(); // heure de prise, pour l'outil Heure
+  sauverPrises(); sauverEtat();
+};
+$('mini').onclick = () => galerie();
+$('retour').onclick = () => { ecran = 'camera'; sauverEtat(); fermerGalerie(); };
+$('pRetour').onclick = () => galerie();
+
+/* ---------- 2 + 3 + 4. Gestes du viewer : tap icônes, slide, pincement ---------- */
+function brancherMedia() {
+  const m = grand.firstElementChild;
+  if (m) { m.style.transform = ''; m.draggable = false; }
+}
+const pointeurs = new Map();
+let geste = null; // {type:'tap'|'slide'|'pince'|'retour', ...}
+function voisins() {
+  grand.querySelectorAll('.voisin').forEach(el => el.remove());
+  if (prises.length < 2) return;
+  for (const sens of [-1, 1]) {
+    const p = prises[(i + sens + prises.length) % prises.length];
+    const el = media(p, true);
+    el.className = 'voisin'; el.dataset.sens = sens;
+    grand.append(el);
+  }
+}
+function placerVoisins(dx) {
+  grand.querySelectorAll('.voisin').forEach(el => {
+    el.style.transform = 'translateX(' + (dx + (+el.dataset.sens) * innerWidth) + 'px)';
+  });
+}
+grand.onpointerdown = e => {
+  if (panneauOuvert) return;
+  pointeurs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { grand.setPointerCapture(e.pointerId); } catch (err) {}
+  if (pointeurs.size === 1) {
+    geste = { type: 'tap', x0: e.clientX, y0: e.clientY, t0: Date.now(), dx: 0, dy: 0, vx: 0, dernierX: e.clientX, dernierT: Date.now() };
+  } else if (pointeurs.size === 2) {
+    const [a, b] = [...pointeurs.values()];
+    geste = { type: 'pince', d0: Math.hypot(a.x - b.x, a.y - b.y), z0: zoomMedia,
+      mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, px0: panX, py0: panY, retour: false };
+    grand.querySelectorAll('.voisin').forEach(el => el.remove());
+  }
+};
+grand.onpointermove = e => {
+  if (!pointeurs.has(e.pointerId) || !geste) return;
+  pointeurs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const m = grand.firstElementChild;
+  if (geste.type === 'pince' && pointeurs.size === 2) {
+    const [a, b] = [...pointeurs.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y), ratio = geste.d0 ? d / geste.d0 : 1;
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    if (geste.z0 <= 1 && ratio < 1) {
+      // pincement intérieur à l'échelle de base : le média seul rétrécit, sans boutons
+      geste.retour = true; geste.ratio = ratio;
+      plein.classList.add('sansIcones');
+      if (m) m.style.transform = 'scale(' + clamp(ratio, .25, 1) + ')';
+    } else {
+      geste.retour = false;
+      zoomMedia = clamp(geste.z0 * ratio, 1, 5);
+      if (zoomMedia <= 1) { zoomMedia = 1; panX = panY = 0; }
+      else { panX = geste.px0 + (mx - geste.mx); panY = geste.py0 + (my - geste.my); }
+      appliquerTransform(m);
+    }
+    return;
+  }
+  if (pointeurs.size !== 1) return;
+  geste.dx = e.clientX - geste.x0; geste.dy = e.clientY - geste.y0;
+  const now = Date.now();
+  if (now > geste.dernierT) geste.vx = (e.clientX - geste.dernierX) / (now - geste.dernierT);
+  geste.dernierX = e.clientX; geste.dernierT = now;
+  if (zoomMedia > 1) { // média zoomé : un doigt déplace l'image
+    geste.type = 'pan';
+    panX = (geste.px0 ?? panX) + geste.dx; panY = (geste.py0 ?? panY) + geste.dy;
+    if (geste.px0 === undefined) { geste.px0 = panX - geste.dx; geste.py0 = panY - geste.dy; }
+    appliquerTransform(m);
+    return;
+  }
+  if (Math.abs(geste.dx) > 10 && Math.abs(geste.dx) > Math.abs(geste.dy)) {
+    if (geste.type !== 'slide') { geste.type = 'slide'; voisins(); }
+    // le média suit le doigt, aller-retour libre, les boutons ne bougent pas
+    if (m) m.style.transform = 'translateX(' + geste.dx + 'px)';
+    placerVoisins(geste.dx);
+  } else if (Math.abs(geste.dy) > 10) geste.type = 'vertical';
+};
+function finGeste(e, annule) {
+  pointeurs.delete(e.pointerId);
+  if (!geste || pointeurs.size) return;
+  const g = geste; geste = null;
+  const m = grand.firstElementChild;
+  if (g.type === 'pince') {
+    if (g.retour) {
+      plein.classList.remove('sansIcones');
+      if (!annule && g.ratio < .82) { galerie(); return; } // lâcher = retour galerie
+      if (m) { m.style.transition = 'transform .18s'; m.style.transform = ''; setTimeout(() => m.style.transition = '', 200); }
+    }
+    return;
+  }
+  if (g.type === 'slide') {
+    const seuil = Math.min(90, innerWidth * .22);
+    const passer = !annule && (Math.abs(g.dx) > seuil || Math.abs(g.vx) > .45);
+    const sens = g.dx < 0 ? 1 : -1;
+    if (m) {
+      m.style.transition = 'transform .2s ease-out';
+      m.style.transform = 'translateX(' + (passer ? -sens * innerWidth : 0) + 'px)';
+      grand.querySelectorAll('.voisin').forEach(el => {
+        el.style.transition = 'transform .2s ease-out';
+        el.style.transform = 'translateX(' + ((+el.dataset.sens) * innerWidth + (passer ? -sens * innerWidth : 0)) + 'px)';
+      });
+    }
+    setTimeout(() => { if (passer && prises.length > 1) voir(i + sens); else { grand.querySelectorAll('.voisin').forEach(el => el.remove()); if (m) { m.style.transition = ''; m.style.transform = ''; } } }, 210);
+    return;
+  }
+  if (annule) return;
+  if (g.type === 'vertical' && g.dy > 90 && Math.abs(g.dy) > Math.abs(g.dx)) { galerie(); return; }
+  if (g.type === 'tap' && Date.now() - g.t0 < 400 && Math.hypot(g.dx, g.dy) < 10)
+    plein.classList.toggle('sansIcones'); // tap : cacher / revoir les icônes
+}
+grand.onpointerup = e => finGeste(e, false);
+grand.onpointercancel = e => finGeste(e, true);
+
+/* ---------- 7. Sélection par glissement dans la grille ---------- */
+let selDrag = null, clicSupprime = false;
+grille.addEventListener('pointerdown', e => {
+  const cellule = e.target.closest('.v');
+  if (!cellule || e.target.closest('.coche')) return;
+  const n = [...grille.children].indexOf(cellule);
+  selDrag = { x0: e.clientX, y0: e.clientY, actif: false, visites: new Set(), long: false };
+  selDrag.timer = setTimeout(() => { // appui long : sélection libre, défilement bloqué
+    if (selDrag && !selDrag.actif) { selDrag.long = true; grille.style.touchAction = 'none'; basculerCellule(n); selDrag.actif = true; }
+  }, 320);
+}, true);
+function basculerCellule(n) {
+  if (!selDrag || selDrag.visites.has(n) || !prises[n]) return;
+  selDrag.visites.add(n);
+  prises[n].sel = !prises[n].sel; // repasser (nouveau glissement) désélectionne
+  const cellule = grille.children[n], c = cellule && cellule.querySelector('.coche');
+  if (c) { c.classList.toggle('on', prises[n].sel); c.textContent = prises[n].sel ? '✓' : ''; }
+  majCompteur(); sauverEtat();
+}
+grille.addEventListener('pointermove', e => {
+  if (!selDrag) return;
+  const dx = e.clientX - selDrag.x0, dy = e.clientY - selDrag.y0;
+  if (!selDrag.actif) {
+    if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) { clearTimeout(selDrag.timer); selDrag = null; return; } // défilement vertical
+    if (Math.abs(dx) > 14) { // glissement horizontal : sélection
+      clearTimeout(selDrag.timer); selDrag.actif = true;
+      const c0 = document.elementFromPoint(selDrag.x0, selDrag.y0)?.closest('.v');
+      if (c0) basculerCellule([...grille.children].indexOf(c0));
+    } else return;
+  }
+  const cellule = document.elementFromPoint(e.clientX, e.clientY)?.closest('.v');
+  if (cellule && grille.contains(cellule)) basculerCellule([...grille.children].indexOf(cellule));
+}, true);
+for (const n of ['pointerup', 'pointercancel']) grille.addEventListener(n, () => {
+  if (!selDrag) return;
+  clearTimeout(selDrag.timer);
+  if (selDrag.actif) { clicSupprime = true; sauverPrises(); setTimeout(() => clicSupprime = false, 350); }
+  grille.style.touchAction = ''; selDrag = null;
+}, true);
+grille.addEventListener('click', e => { if (clicSupprime) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+/* ---------- 5. Timeline de coupe fluide + timecode ---------- */
+const film = $('film'), cadrage = $('cadrage'), tete = $('tete'), eVue = $('eVue');
+const tc = document.createElement('div'); tc.id = 'tc'; tc.hidden = true; document.body.append(tc);
+const tcTexte = t => mmss(t) + '.' + String(Math.floor((t % 1) * 100)).padStart(2, '0');
+let poignee2 = null, cible = null, tcTimer = 0;
+function montrerTc(t, x) {
+  const r = film.getBoundingClientRect();
+  tc.textContent = tcTexte(Math.max(0, t));
+  tc.style.left = clamp(x, r.left + 34, r.right - 34) + 'px';
+  tc.style.top = (r.top - 38) + 'px';
+  tc.hidden = false;
+  clearTimeout(tcTimer); tcTimer = setTimeout(() => tc.hidden = true, 700);
+}
+const instant2 = x => { const r = film.getBoundingClientRect(); return clamp((x - r.left) / r.width, 0, 1) * (E ? E.d : 0); };
+film.onpointerdown = ev => {
+  if (!E || E.export) return;
+  const t = instant2(ev.clientX), marge = Math.max(E.d * .07, E.d * 22 / film.clientWidth);
+  poignee2 = Math.abs(t - E.a) < marge ? 'a' : Math.abs(t - E.z) < marge ? 'z' : 't';
+  try { film.setPointerCapture(ev.pointerId); } catch (e) {}
+  eVue.pause();
+  cible = t; montrerTc(t, ev.clientX); lisser();
+};
+film.onpointermove = ev => {
+  if (!poignee2 || !E) return;
+  cible = instant2(ev.clientX);
+  montrerTc(poignee2 === 'a' ? Math.min(cible, E.z) : poignee2 === 'z' ? Math.max(cible, E.a) : cible, ev.clientX);
+  lisser();
+};
+film.onpointerup = film.onpointercancel = () => { if (E) cible = poignee2 === 'a' ? E.a : poignee2 === 'z' ? E.z : cible; poignee2 = null; };
+let lissageEnCours = false;
+function lisser() { // lissage par requestAnimationFrame, fluide même en déplacement rapide
+  if (lissageEnCours) return; lissageEnCours = true;
+  (function pas() {
+    if (!E || cible === null) { lissageEnCours = false; return; }
+    const min = Math.min(.5, E.d);
+    let but = cible;
+    if (poignee2 === 'a') but = E.a = E.a + (Math.min(cible, E.z - min) - E.a) * .45;
+    else if (poignee2 === 'z') but = E.z = E.z + (Math.max(cible, E.a + min) - E.z) * .45;
+    const actuel = eVue.currentTime;
+    const nouveau = actuel + (but - actuel) * .5;
+    if (Math.abs(nouveau - actuel) > .008) { try { eVue.currentTime = nouveau; } catch (e) {} }
+    if (poignee2 || Math.abs(but - eVue.currentTime) > .02) requestAnimationFrame(pas);
+    else { lissageEnCours = false; cible = null; }
+  })();
+}
+(function contenirTete() { // la barre blanche reste dans le cadre jaune, sans dépasser
+  requestAnimationFrame(contenirTete);
+  if ($('edit').hidden || !E) return;
+  const r = film.getBoundingClientRect(), c = cadrage.getBoundingClientRect();
+  if (!r.width) return;
+  const minPx = c.left - r.left + 18, maxPx = c.right - r.left - 18;
+  const px = clamp(eVue.currentTime / E.d * r.width, minPx, Math.max(minPx, maxPx));
+  tete.style.left = px + 'px';
+})();
+
+/* ---------- 6. Restauration après arrière-plan / rechargement ---------- */
+function restaurer(ecranVise, indexVise) {
+  if (!prises.length) return;
+  if (ecranVise === 'galerie') galerie();
+  else if (ecranVise === 'plein' || ecranVise === 'edit') {
+    voir(clamp(indexVise || 0, 0, prises.length - 1));
+    if (ecranVise === 'edit' && prises[i] && prises[i].b.type.startsWith('video'))
+      setTimeout(() => { ecran = 'edit'; $('modif').click(); sauverEtat(); }, 60);
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { sauverEtat(); sauverPrises(); return; }
+  // retour au premier plan : retrouver l'écran quitté (le code d'origine
+  // relance déjà la caméra ; on ne redemande rien de plus)
+  setTimeout(() => {
+    try { if (piste() && piste().readyState === 'ended') relancer(); } catch (e) {}
+    const etat = lireEtat();
+    if (etat && etat.ecran && etat.ecran !== 'camera' && prises.length)
+      restaurer(etat.ecran, etat.i);
+    else if (ecran !== 'camera' && prises.length) restaurer(ecran, i);
+  }, 120);
+});
+const etatInitial = lireEtat();
+if (etatInitial && etatInitial.ecran && etatInitial.ecran !== 'camera') {
+  const voile = document.createElement('div'); // pas d'écran intermédiaire ni de flash caméra
+  voile.id = 'voileRestaure'; document.body.append(voile);
+  setTimeout(() => voile.remove(), restaurationDirecte ? 4000 : 2500);
+  chargerPrises().then(ok => {
+    if (ok) restaurer(etatInitial.ecran, etatInitial.i);
+    voile.remove();
+  });
+} else chargerPrises();
+
+/* ---------- 8 + 9. Outils d'édition et filtres ---------- */
+const outilsBtn = document.createElement('button');
+outilsBtn.id = 'outilsBtn'; outilsBtn.setAttribute('aria-label', 'Outils');
+outilsBtn.innerHTML = svg('<path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>');
+$('pilule').after(outilsBtn);
+
+const panneau = document.createElement('div');
+panneau.id = 'panneau'; panneau.hidden = true; plein.append(panneau);
+let panneauOuvert = false;
+const calque = document.createElement('div'); calque.id = 'calque'; calque.hidden = true; plein.append(calque);
+const toileTraits = document.createElement('canvas'); calque.append(toileTraits);
+const toileFx = document.createElement('canvas'); calque.append(toileFx);
+const signatureEl = document.createElement('div'); signatureEl.id = 'signature'; signatureEl.textContent = 'by Stark'; signatureEl.hidden = true; plein.append(signatureEl);
+
+const ED = { filtre: 'aucun', textes: [], stickers: [], traits: [], refaits: [],
+  rogne: null, outil: 'filtres', couleur: '#ffd60a', taille: 6, opacite: 1, pinceau: 'stylo',
+  espacement: 40, imagePinceau: null, selTexte: -1, selSticker: -1, exportEnCours: false };
+const FILTRES = {
+  aucun: ['Aucun', ''], retro: ['Rétro', 'sepia(.55) contrast(1.1) saturate(1.2) brightness(1.05)'],
+  vintage: ['Vintage', 'sepia(.35) contrast(.92) brightness(1.08) saturate(.75)'],
+  nb: ['N&B grain', 'grayscale(1) contrast(1.15)'], pixel: ['Pixelisé', 'contrast(1.05) saturate(1.15)'],
+  grain: ['Grain', 'contrast(1.05)'], bruit: ['Bruit', 'contrast(1.1) saturate(.9)'],
+  sombre: ['Assombrir', 'brightness(.62)'],
+  stark: ['by Stark', ''] // filtre signature seul, en bas à gauche ; aucun autre filtre ne le porte
+};
+function mediaActuel() { return grand.firstElementChild; }
+function estVideo() { const m = mediaActuel(); return m && m.tagName === 'VIDEO'; }
+function tailleNaturelle() {
+  const m = mediaActuel();
+  if (!m) return { w: 1080, h: 1920 };
+  return estVideo() ? { w: m.videoWidth || 1080, h: m.videoHeight || 1920 }
+                    : { w: m.naturalWidth || 1080, h: m.naturalHeight || 1920 };
+}
+function rectAffiche() { // zone réellement occupée par le média (object-fit: contain)
+  const { w, h } = tailleNaturelle(), r = grand.getBoundingClientRect();
+  const k = Math.min(r.width / w, r.height / h);
+  return { x: (r.width - w * k) / 2, y: (r.height - h * k) / 2, w: w * k, h: h * k };
+}
+function placerCalque() {
+  const r = rectAffiche();
+  Object.assign(calque.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+  for (const c of [toileTraits, toileFx]) {
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    c.width = Math.round(r.w * dpr); c.height = Math.round(r.h * dpr);
+  }
+  dessinerTraits(); dessinerTextes(); dessinerStickers(); placerRogne();
+  signatureEl.style.left = (r.x + r.w * .04) + 'px';
+  signatureEl.style.bottom = (innerHeight - r.y - r.h + r.h * .03) + 'px';
+}
+addEventListener('resize', () => { if (panneauOuvert) placerCalque(); });
+function reinitialiserEdition() {
+  ED.filtre = 'aucun'; ED.textes = []; ED.stickers = [];
+  ED.traits = []; ED.refaits = []; ED.rogne = null; ED.selTexte = ED.selSticker = -1;
+  signatureEl.hidden = true;
+  const m = mediaActuel(); if (m) m.style.filter = '';
+}
+function fermerPanneau() {
+  if (!panneauOuvert) return;
+  panneauOuvert = false; panneau.hidden = true; calque.hidden = true;
+  reinitialiserEdition();
+}
+outilsBtn.onclick = () => {
+  if (panneauOuvert) { fermerPanneau(); return; }
+  panneauOuvert = true; panneau.hidden = false; calque.hidden = false;
+  plein.classList.remove('sansIcones');
+  reinitialiserEdition(); placerCalque(); afficherPanneau();
+};
+const btn = (texte, fn, on) => {
+  const b = document.createElement('button'); b.textContent = texte;
+  if (on) b.className = 'on'; b.onclick = fn; return b;
+};
+const rangee = (...els) => { const d = document.createElement('div'); d.className = 'rangee'; d.append(...els); return d; };
+const etiquette = t => { const l = document.createElement('label'); l.textContent = t; return l; };
+function curseur(val, min, max, pas, fn) {
+  const r = document.createElement('input'); r.type = 'range';
+  r.min = min; r.max = max; r.step = pas; r.value = val;
+  r.oninput = () => fn(+r.value); return r;
+}
+function choixCouleur() {
+  const wrap = rangee(etiquette('Couleur'));
+  for (const c of ['#ffffff', '#ffd60a', '#ff3b30', '#0a84ff', '#30d158', '#bf5af2', '#000000']) {
+    const b = btn('', () => { ED.couleur = c; afficherPanneau(); }, ED.couleur === c);
+    b.className = 'pastille' + (ED.couleur === c ? ' on' : ''); b.style.background = c; wrap.append(b);
+  }
+  const libre = document.createElement('input'); libre.type = 'color'; libre.value = ED.couleur;
+  libre.title = 'Carré chromatique'; libre.oninput = () => { ED.couleur = libre.value; };
+  wrap.append(libre, btn('Pipette', () => { ED.pipette = true; info('Touche le média pour prendre sa couleur'); }));
+  return wrap;
+}
+
+const OUTILS = [['filtres', 'Filtres'], ['texte', 'Texte'], ['rogner', 'Rogner'], ['tracer', 'Tracer'], ['sticker', 'Sticker']];
+function afficherPanneau() {
+  panneau.replaceChildren();
+  panneau.append(rangee(
+    ...OUTILS.map(([k, n]) => btn(n, () => { ED.outil = k; afficherPanneau(); }, ED.outil === k)),
+    btn('Heure', ajouterHeure), btn('Lieu', ajouterLieu),
+    btn('Exporter', exporter), btn('Fermer', fermerPanneau)
+  ));
+  const prog = document.createElement('div'); prog.id = 'prog'; prog.hidden = true;
+  prog.innerHTML = '<i></i>'; panneau.append(prog);
+  if (ED.outil === 'filtres') panneauFiltres();
+  else if (ED.outil === 'texte') panneauTexte();
+  else if (ED.outil === 'rogner') panneauRogne();
+  else if (ED.outil === 'tracer') panneauTracer();
+  else if (ED.outil === 'sticker') panneauSticker();
+  placerRogne();
+}
+function appliquerFiltre() {
+  const m = mediaActuel();
+  if (m) m.style.filter = FILTRES[ED.filtre][1];
+  signatureEl.hidden = ED.filtre !== 'stark'; // seul ce filtre porte la signature
+  boucleFx();
+}
+function panneauFiltres() {
+  panneau.append(rangee(...Object.entries(FILTRES).map(([k, [nom]]) =>
+    btn(nom, () => { ED.filtre = k; appliquerFiltre(); afficherPanneau(); }, ED.filtre === k))));
+}
+/* aperçu grain / bruit / pixelisé par-dessus le média */
+let fxEnCours = false;
+function boucleFx() {
+  const actif = panneauOuvert && ['nb', 'grain', 'bruit', 'pixel'].includes(ED.filtre);
+  toileFx.style.display = actif ? '' : 'none';
+  if (!actif || fxEnCours) return;
+  fxEnCours = true;
+  (function pas() {
+    if (!panneauOuvert || !['nb', 'grain', 'bruit', 'pixel'].includes(ED.filtre)) { fxEnCours = false; toileFx.style.display = 'none'; return; }
+    dessinerFx();
+    if (estVideo() && !mediaActuel().paused) requestAnimationFrame(pas);
+    else { fxEnCours = false; }
+  })();
+}
+function dessinerFx() {
+  const m = mediaActuel(), g = toileFx.getContext('2d');
+  if (!m || !toileFx.width) return;
+  try {
+    if (ED.filtre === 'pixel') {
+      const petit = document.createElement('canvas');
+      petit.width = Math.max(8, toileFx.width / 18); petit.height = Math.max(8, toileFx.height / 18);
+      petit.getContext('2d').drawImage(m, 0, 0, petit.width, petit.height);
+      g.imageSmoothingEnabled = false;
+      g.drawImage(petit, 0, 0, toileFx.width, toileFx.height);
+      g.imageSmoothingEnabled = true;
+    } else {
+      g.filter = FILTRES[ED.filtre][1];
+      g.drawImage(m, 0, 0, toileFx.width, toileFx.height);
+      g.filter = 'none';
+      grain(g, toileFx.width, toileFx.height, ED.filtre === 'bruit' ? .5 : .28);
+    }
+  } catch (e) {}
+}
+function grain(g, w, h, force) {
+  const n = Math.round(w * h / 90);
+  for (let k = 0; k < n; k++) {
+    const v = Math.random() > .5 ? 255 : 0;
+    g.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',' + (Math.random() * force) + ')';
+    g.fillRect(Math.random() * w, Math.random() * h, 1.6, 1.6);
+  }
+}
+
+/* ----- Texte ----- */
+const POLICES = [['Sans', 'sans-serif'], ['Serif', 'Georgia,serif'], ['Mono', '"Courier New",monospace'],
+  ['Manuscrit', 'cursive'], ['Affiche', 'Impact,fantasy']];
+const styleTexte = { police: 'sans-serif', gras: false, italique: false, souligne: false, surligne: false, taille: .07 };
+function panneauTexte() {
+  const champ = document.createElement('input'); champ.type = 'text'; champ.placeholder = 'Ton texte';
+  const sel = ED.textes[ED.selTexte];
+  if (sel) champ.value = sel.texte;
+  champ.oninput = () => { if (sel) { sel.texte = champ.value; dessinerTextes(); } };
+  const police = document.createElement('select');
+  for (const [nom, val] of POLICES) { const o = document.createElement('option'); o.textContent = nom; o.value = val; police.append(o); }
+  police.value = sel ? sel.police : styleTexte.police;
+  police.onchange = () => { styleTexte.police = police.value; if (sel) { sel.police = police.value; dessinerTextes(); } };
+  const bascule = (nom, cle) => btn(nom, () => {
+    styleTexte[cle] = !styleTexte[cle];
+    if (sel) sel[cle] = styleTexte[cle];
+    dessinerTextes(); afficherPanneau();
+  }, sel ? sel[cle] : styleTexte[cle]);
+  panneau.append(
+    rangee(champ, btn('Ajouter', () => {
+      if (!champ.value.trim()) return;
+      ED.textes.push({ texte: champ.value, x: .5, y: .5, couleur: ED.couleur, ...styleTexte });
+      ED.selTexte = ED.textes.length - 1; dessinerTextes(); afficherPanneau();
+    })),
+    rangee(police, bascule('Gras', 'gras'), bascule('Italique', 'italique'),
+      bascule('Souligné', 'souligne'), bascule('Surligné', 'surligne'),
+      sel ? btn('Supprimer', () => { ED.textes.splice(ED.selTexte, 1); ED.selTexte = -1; dessinerTextes(); afficherPanneau(); }) : etiquette('Touche un texte pour le déplacer')),
+    rangee(etiquette('Taille'), curseur(sel ? sel.taille : styleTexte.taille, .03, .2, .005, v => {
+      styleTexte.taille = v; if (sel) { sel.taille = v; dessinerTextes(); }
+    })),
+    choixCouleur()
+  );
+  const c = panneau.querySelector('input[type=color]');
+  if (c) c.oninput = () => { ED.couleur = c.value; if (sel) { sel.couleur = c.value; dessinerTextes(); } };
+}
+function policeCanvas(t, largeur) {
+  return (t.italique ? 'italic ' : '') + (t.gras ? '700 ' : '') + Math.round(t.taille * largeur) + 'px ' + t.police;
+}
+function dessinerTextes() {
+  calque.querySelectorAll('.txt').forEach(el => el.remove());
+  const r = rectAffiche();
+  ED.textes.forEach((t, n) => {
+    const el = document.createElement('div');
+    el.className = 'txt' + (n === ED.selTexte ? ' sel' : '');
+    el.textContent = t.texte;
+    el.style.left = t.x * 100 + '%'; el.style.top = t.y * 100 + '%';
+    el.style.font = policeCanvas(t, r.w); el.style.color = t.couleur;
+    el.style.textDecoration = t.souligne ? 'underline' : 'none';
+    el.style.background = t.surligne ? 'rgba(255,214,10,.55)' : 'none';
+    el.style.borderRadius = '4px';
+    deplacer(el, (x, y) => { t.x = clamp(x, 0, 1); t.y = clamp(y, 0, 1); el.style.left = t.x * 100 + '%'; el.style.top = t.y * 100 + '%'; },
+      () => { ED.selTexte = n; Object.assign(styleTexte, { police: t.police, gras: t.gras, italique: t.italique, souligne: t.souligne, surligne: t.surligne, taille: t.taille }); ED.couleur = t.couleur; dessinerTextes(); if (ED.outil === 'texte') afficherPanneau(); });
+    calque.append(el);
+  });
+}
+function deplacer(el, fn, auDebut) {
+  el.onpointerdown = e => {
+    e.stopPropagation(); if (auDebut) auDebut();
+    const r = calque.getBoundingClientRect();
+    const bouge = ev => fn((ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height);
+    const fini = () => { removeEventListener('pointermove', bouge); removeEventListener('pointerup', fini); removeEventListener('pointercancel', fini); };
+    addEventListener('pointermove', bouge); addEventListener('pointerup', fini); addEventListener('pointercancel', fini);
+  };
+}
+function ajouterHeure() {
+  const p = prises[i], d = new Date(p && p.date ? p.date : Date.now());
+  const texte = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  ED.textes.push({ texte, x: .5, y: .9, couleur: '#ffffff', ...styleTexte });
+  ED.selTexte = ED.textes.length - 1; ED.outil = 'texte'; dessinerTextes(); afficherPanneau();
+}
+function ajouterLieu() {
+  if (!navigator.geolocation) { info('Localisation indisponible'); return; }
+  info('Localisation…');
+  navigator.geolocation.getCurrentPosition(pos => {
+    const texte = pos.coords.latitude.toFixed(4) + ', ' + pos.coords.longitude.toFixed(4);
+    ED.textes.push({ texte, x: .5, y: .94, couleur: '#ffffff', ...styleTexte, taille: .045 });
+    ED.selTexte = ED.textes.length - 1; ED.outil = 'texte'; dessinerTextes(); afficherPanneau();
+  }, () => info('Localisation refusée'), { timeout: 8000 });
+}
+
+/* ----- Rognage ----- */
+function panneauRogne() {
+  if (!ED.rogne) ED.rogne = { x: .08, y: .08, w: .84, h: .84 };
+  const ratios = [['Libre', 0], ['1:1', 1], ['4:3', 4 / 3], ['9:16', 9 / 16], ['16:9', 16 / 9]];
+  panneau.append(rangee(
+    ...ratios.map(([nom, ratio]) => btn(nom, () => {
+      const { w, h } = tailleNaturelle();
+      if (!ratio) return;
+      let rw = .84, rh = rw * w / (ratio * h);
+      if (rh > .84) { rh = .84; rw = rh * ratio * h / w; }
+      ED.rogne = { x: (1 - rw) / 2, y: (1 - rh) / 2, w: rw, h: rh };
+      placerRogne();
+    })),
+    btn('Tout garder', () => { ED.rogne = null; placerRogne(); })
+  ), rangee(etiquette('Déplace le cadre jaune, coin bas-droit pour redimensionner. Appliqué à l’export.')));
+  placerRogne();
+}
+let cadreRogneEl = null;
+function placerRogne() {
+  if (cadreRogneEl) { cadreRogneEl.remove(); cadreRogneEl = null; }
+  if (!panneauOuvert || ED.outil !== 'rogner' || !ED.rogne) return;
+  const el = cadreRogneEl = document.createElement('div');
+  el.id = 'cadreRogne'; el.innerHTML = '<i></i>';
+  const maj = () => Object.assign(el.style, { left: ED.rogne.x * 100 + '%', top: ED.rogne.y * 100 + '%',
+    width: ED.rogne.w * 100 + '%', height: ED.rogne.h * 100 + '%' });
+  maj(); calque.append(el);
+  el.onpointerdown = e => {
+    e.stopPropagation();
+    const coin = e.target.tagName === 'I', r = calque.getBoundingClientRect();
+    const x0 = e.clientX, y0 = e.clientY, depart = { ...ED.rogne };
+    const bouge = ev => {
+      const dx = (ev.clientX - x0) / r.width, dy = (ev.clientY - y0) / r.height;
+      if (coin) { ED.rogne.w = clamp(depart.w + dx, .08, 1 - depart.x); ED.rogne.h = clamp(depart.h + dy, .08, 1 - depart.y); }
+      else { ED.rogne.x = clamp(depart.x + dx, 0, 1 - depart.w); ED.rogne.y = clamp(depart.y + dy, 0, 1 - depart.h); }
+      maj();
+    };
+    const fini = () => { removeEventListener('pointermove', bouge); removeEventListener('pointerup', fini); removeEventListener('pointercancel', fini); };
+    addEventListener('pointermove', bouge); addEventListener('pointerup', fini); addEventListener('pointercancel', fini);
+  };
+}
+
+/* ----- Tracé ----- */
+const PINCEAUX = [['stylo', 'Stylo'], ['marqueur', 'Marqueur'], ['neon', 'Néon'], ['crayon', 'Crayon'],
+  ['image', 'Image pinceau'], ['gomme', 'Gomme']];
+function panneauTracer() {
+  panneau.append(
+    rangee(...PINCEAUX.map(([k, n]) => btn(n, () => { ED.pinceau = k; afficherPanneau(); }, ED.pinceau === k))),
+    rangee(etiquette('Taille'), curseur(ED.taille, 1, 40, 1, v => ED.taille = v),
+      etiquette('Opacité'), curseur(ED.opacite, .1, 1, .05, v => ED.opacite = v)),
+    rangee(btn('↩ Annuler', () => { const t = ED.traits.pop(); if (t) { ED.refaits.push(t); dessinerTraits(); } }),
+      btn('↪ Refaire', () => { const t = ED.refaits.pop(); if (t) { ED.traits.push(t); dessinerTraits(); } }),
+      ED.pinceau === 'image' ? btn('Choisir l’image', () => choisirImage(img => { ED.imagePinceau = img; info('Image pinceau prête'); })) : etiquette('Pression du doigt : épaisseur et opacité')),
+    ED.pinceau === 'image' ? rangee(etiquette('Espacement'), curseur(ED.espacement, 5, 160, 5, v => ED.espacement = v)) : rangee(),
+    choixCouleur()
+  );
+}
+function choisirImage(fn) {
+  const champ = document.createElement('input');
+  champ.type = 'file'; champ.accept = 'image/*';
+  champ.onchange = () => {
+    const f = champ.files[0]; if (!f) return;
+    const img = new Image();
+    img.onload = () => fn(img, f);
+    img.src = URL.createObjectURL(f);
+  };
+  champ.click();
+}
+function dessinerTraits() {
+  const g = toileTraits.getContext('2d');
+  g.clearRect(0, 0, toileTraits.width, toileTraits.height);
+  for (const t of ED.traits) tracerTrait(g, t, toileTraits.width, toileTraits.height);
+}
+function tracerTrait(g, t, W, H) {
+  g.save();
+  if (t.type === 'gomme') g.globalCompositeOperation = 'destination-out';
+  g.globalAlpha = t.opacite;
+  g.strokeStyle = g.fillStyle = t.couleur;
+  g.lineCap = g.lineJoin = 'round';
+  if (t.type === 'neon') { g.shadowColor = t.couleur; g.shadowBlur = t.taille * W / 400; }
+  if (t.type === 'image' && t.image) {
+    const s = t.taille * 4 * W / 400;
+    for (const p of t.points) g.drawImage(t.image, p.x * W - s / 2, p.y * H - s / 2, s, s);
+    g.restore(); return;
+  }
+  for (let n = 1; n < t.points.length; n++) {
+    const a = t.points[n - 1], b = t.points[n];
+    const pression = b.pression > 0 ? .45 + b.pression : 1;
+    g.globalAlpha = t.opacite * (t.type === 'marqueur' ? .45 : t.type === 'crayon' ? .7 : 1) * clamp(pression, .35, 1.2);
+    g.lineWidth = Math.max(1, t.taille * W / 400 * pression * (t.type === 'marqueur' ? 2.4 : t.type === 'crayon' ? .55 : 1));
+    g.beginPath(); g.moveTo(a.x * W, a.y * H); g.lineTo(b.x * W, b.y * H); g.stroke();
+  }
+  if (t.points.length === 1) {
+    const p = t.points[0];
+    g.beginPath(); g.arc(p.x * W, p.y * H, Math.max(1, t.taille * W / 800), 0, 7); g.fill();
+  }
+  g.restore();
+}
+let traitEnCours = null, dernierTampon = null;
+calque.addEventListener('pointerdown', async e => {
+  if (e.target.closest('.txt,.stk,#cadreRogne')) return;
+  const r = calque.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  if (ED.pipette) { ED.pipette = false; await pipette(x, y); return; }
+  if (ED.outil !== 'tracer') return;
+  e.preventDefault();
+  try { calque.setPointerCapture(e.pointerId); } catch (err) {}
+  traitEnCours = { type: ED.pinceau, couleur: ED.couleur, taille: ED.taille, opacite: ED.opacite,
+    image: ED.pinceau === 'image' ? ED.imagePinceau : null, points: [{ x, y, pression: e.pressure || 0 }] };
+  if (ED.pinceau === 'image' && !ED.imagePinceau) { info('Choisis d’abord une image pinceau'); traitEnCours = null; return; }
+  dernierTampon = { x, y };
+  ED.traits.push(traitEnCours); ED.refaits = [];
+  dessinerTraits();
+});
+calque.addEventListener('pointermove', e => {
+  if (!traitEnCours) return;
+  const r = calque.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  if (traitEnCours.type === 'image') {
+    const d = Math.hypot((x - dernierTampon.x) * r.width, (y - dernierTampon.y) * r.height);
+    if (d < ED.espacement) return;
+    dernierTampon = { x, y };
+  }
+  traitEnCours.points.push({ x, y, pression: e.pressure || 0 });
+  dessinerTraits();
+});
+for (const n of ['pointerup', 'pointercancel'])
+  calque.addEventListener(n, () => { traitEnCours = null; });
+async function pipette(x, y) {
+  try {
+    if (window.EyeDropper) {
+      const res = await new EyeDropper().open();
+      ED.couleur = res.sRGBHex; afficherPanneau(); return;
+    }
+  } catch (e) { /* repli : échantillonner le média */ }
+  try {
+    const m = mediaActuel(), { w, h } = tailleNaturelle();
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.drawImage(m, 0, 0, w, h);
+    const px = g.getImageData(clamp(Math.floor(x * w), 0, w - 1), clamp(Math.floor(y * h), 0, h - 1), 1, 1).data;
+    ED.couleur = '#' + [px[0], px[1], px[2]].map(v => v.toString(16).padStart(2, '0')).join('');
+    info('Couleur prise : ' + ED.couleur); afficherPanneau();
+  } catch (e) { info('Pipette impossible sur ce média'); }
+}
+
+/* ----- Autocollants ----- */
+function panneauSticker() {
+  const sel = ED.stickers[ED.selSticker];
+  panneau.append(
+    rangee(btn('Importer un sticker', () => choisirImage(img => {
+      ED.stickers.push({ image: img, x: .5, y: .5, taille: .32, rotation: 0 });
+      ED.selSticker = ED.stickers.length - 1; dessinerStickers(); afficherPanneau();
+    })),
+    sel ? btn('Supprimer', () => { ED.stickers.splice(ED.selSticker, 1); ED.selSticker = -1; dessinerStickers(); afficherPanneau(); })
+        : etiquette('Image ou sticker de la galerie du téléphone, déplaçable au doigt')),
+    sel ? rangee(etiquette('Taille'), curseur(sel.taille, .06, 1, .01, v => { sel.taille = v; dessinerStickers(); }),
+      etiquette('Rotation'), curseur(sel.rotation, -180, 180, 1, v => { sel.rotation = v; dessinerStickers(); })) : rangee()
+  );
+}
+function dessinerStickers() {
+  calque.querySelectorAll('.stk').forEach(el => el.remove());
+  ED.stickers.forEach((s, n) => {
+    const el = document.createElement('img');
+    el.className = 'stk' + (n === ED.selSticker ? ' sel' : '');
+    el.src = s.image.src; el.draggable = false;
+    el.style.left = s.x * 100 + '%'; el.style.top = s.y * 100 + '%';
+    el.style.width = s.taille * 100 + '%';
+    el.style.transform = 'rotate(' + s.rotation + 'deg)';
+    deplacer(el, (x, y) => { s.x = clamp(x, 0, 1); s.y = clamp(y, 0, 1); el.style.left = s.x * 100 + '%'; el.style.top = s.y * 100 + '%'; },
+      () => { ED.selSticker = n; dessinerStickers(); if (ED.outil === 'sticker') afficherPanneau(); });
+    calque.append(el);
+  });
+}
+
+/* ----- Export : nouvelle prise, photo ou vidéo réencodée ----- */
+function tailleExport() {
+  const { w, h } = tailleNaturelle(), c = ED.rogne || { x: 0, y: 0, w: 1, h: 1 };
+  let W = Math.round(w * c.w), H = Math.round(h * c.h);
+  const max = estVideo() ? 1080 : 2160, k = Math.min(1, max / Math.max(W, H));
+  W = Math.max(2, Math.round(W * k / 2) * 2); H = Math.max(2, Math.round(H * k / 2) * 2);
+  return { W, H, c, natW: w, natH: h };
+}
+function dessinerImage(g, source, W, H) {
+  const { c, natW, natH } = tailleExport();
+  g.save();
+  g.scale(W / (c.w * natW), H / (c.h * natH));
+  g.translate(-c.x * natW, -c.y * natH);
+  g.filter = FILTRES[ED.filtre][1] || 'none';
+  if (ED.filtre === 'pixel') {
+    const petit = document.createElement('canvas');
+    petit.width = Math.max(8, natW / 18); petit.height = Math.max(8, natH / 18);
+    petit.getContext('2d').drawImage(source, 0, 0, petit.width, petit.height);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(petit, 0, 0, natW, natH);
+    g.imageSmoothingEnabled = true;
+  } else g.drawImage(source, 0, 0, natW, natH);
+  g.filter = 'none';
+  // traits sur leur propre calque, pour que la gomme efface les traits, pas la photo
+  if (ED.traits.length) {
+    const calqueTraits = document.createElement('canvas');
+    calqueTraits.width = natW; calqueTraits.height = natH;
+    const gt = calqueTraits.getContext('2d');
+    for (const t of ED.traits) tracerTrait(gt, t, natW, natH);
+    g.drawImage(calqueTraits, 0, 0);
+  }
+  for (const s of ED.stickers) {
+    const sw = s.taille * natW, sh = sw * s.image.naturalHeight / Math.max(1, s.image.naturalWidth);
+    g.save(); g.translate(s.x * natW, s.y * natH); g.rotate(s.rotation * Math.PI / 180);
+    g.drawImage(s.image, -sw / 2, -sh / 2, sw, sh); g.restore();
+  }
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const t of ED.textes) {
+    g.font = policeCanvas(t, natW);
+    const largeur = g.measureText(t.texte).width, hauteur = t.taille * natW * 1.25;
+    if (t.surligne) { g.fillStyle = 'rgba(255,214,10,.55)'; g.fillRect(t.x * natW - largeur / 2 - 8, t.y * natH - hauteur / 2, largeur + 16, hauteur); }
+    g.fillStyle = t.couleur;
+    g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 6;
+    g.fillText(t.texte, t.x * natW, t.y * natH);
+    g.shadowBlur = 0;
+    if (t.souligne) g.fillRect(t.x * natW - largeur / 2, t.y * natH + hauteur / 2 - 4, largeur, Math.max(2, t.taille * natW / 14));
+  }
+  if (ED.filtre === 'stark') { // signature seulement pour ce filtre
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.font = '600 ' + Math.round(natW * .038) + 'px sans-serif';
+    g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 8;
+    g.fillText('by Stark', c.x * natW + c.w * natW * .04, (c.y + c.h) * natH - c.h * natH * .03);
+    g.shadowBlur = 0;
+  }
+  g.restore();
+  if (['nb', 'grain', 'bruit'].includes(ED.filtre))
+    grain(g, W, H, ED.filtre === 'bruit' ? .5 : .28);
+}
+async function exporter() {
+  if (ED.exportEnCours) return;
+  const m = mediaActuel(); if (!m) return;
+  ED.exportEnCours = true;
+  const prog = $('prog'), barre = prog && prog.querySelector('i');
+  try {
+    const { W, H } = tailleExport();
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    if (!estVideo()) {
+      dessinerImage(g, m, W, H);
+      const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .95));
+      if (!b) throw new Error('export');
+      ajouter(b); fermerPanneau(); voir(0); info('Photo modifiée ajoutée à tes prises');
+      return;
+    }
+    if (!window.MediaRecorder || !c.captureStream) { info('Export vidéo non disponible sur ce navigateur'); return; }
+    if (prog) prog.hidden = false;
+    const dureeVideo = Number.isFinite(m.duration) && m.duration ? m.duration : (prises[i] && prises[i].d) || 0;
+    const flux = c.captureStream(30);
+    try { // audio d'origine quand c'est possible
+      const ac = ctx(), dest = ac.createMediaStreamDestination();
+      m._srcAjout = m._srcAjout || ac.createMediaElementSource(m);
+      try { m._srcAjout.disconnect(); } catch (e) {}
+      m._srcAjout.connect(dest); m._srcAjout.connect(ac.destination);
+      dest.stream.getAudioTracks().forEach(t => flux.addTrack(t));
+    } catch (e) {}
+    const type = ['video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || 'video/webm';
+    const morceaux = [], rc = new MediaRecorder(flux, { mimeType: type, videoBitsPerSecond: 1e7 });
+    rc.ondataavailable = e => morceaux.push(e.data);
+    const fini = new Promise(r => rc.onstop = r);
+    const muetAvant = m.muted;
+    m.muted = false; m.volume = 1; m.loop = false;
+    await new Promise(r => { m.onseeked = r; setTimeout(r, 1200); m.currentTime = 0; });
+    dessinerImage(g, m, W, H);
+    rc.start(500);
+    await m.play();
+    await new Promise(r => (function image() {
+      dessinerImage(g, m, W, H);
+      if (barre && dureeVideo) barre.style.width = clamp(m.currentTime / dureeVideo * 100, 0, 100) + '%';
+      if (m.ended || (dureeVideo && m.currentTime >= dureeVideo - .05)) return r();
+      requestAnimationFrame(image);
+    })());
+    m.pause(); rc.stop(); await fini;
+    m.muted = muetAvant; m.loop = true;
+    const b = new Blob(morceaux, { type });
+    if (!b.size) throw new Error('export');
+    ajouter(b, null, dureeVideo); fermerPanneau(); voir(0);
+    info('Vidéo modifiée ajoutée à tes prises');
+  } catch (e) {
+    info('Export impossible sur ce navigateur');
+  } finally {
+    ED.exportEnCours = false;
+    if (prog) prog.hidden = true;
+    if (barre) barre.style.width = '0';
+  }
+}
+})();
+</script>
 </body>
 </html>
