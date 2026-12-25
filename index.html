@@ -10898,6 +10898,265 @@ construireModesV17=function(){
 window.__toileV19={navigationVolontaireV19,doitRestaurerV19,
  capturerScrollsV19,restaurerScrollsV19,scrollsV19};
 
+
+/* =====================================================================
+   [V20] Média importé invisible (screen Maharo 25/12 14:03) :
+   clip rouge + audio synchro présents dans la timeline, éléments
+   violets courts au-dessus, mais aperçu noir au playhead.
+   L'audio marche, seule l'image du média importé est invisible.
+   Causes couvertes, sans toucher au son ni à la superposition :
+   [V20-1] blob du clip perdu -> récupéré depuis l'audio séparé lié
+           (à l'import +, c'est le même fichier : image + son).
+   [V20-2] élément vidéo détaché du DOM : Safari iOS peut ne jamais
+           décoder/seeker une vidéo hors document -> attaché caché,
+           muted + playsInline, seek forcé, primer de décodage en pause.
+   [V20-3] compositing : si la base rendue est noire alors que la
+           frame du clip importé actif ne l'est pas (fond/canvas blanc
+           par-dessus, crop/transform/opacité dégénérés, ajust. lum. 0,
+           principal vide qui masque), le clip est redessiné en cover
+           DANS la base, donc sous les éléments violets, jamais dessus.
+   [V20-4] masque global / effet / dégradé / storyboard / pré-rendu
+           noir qui recouvre tout après la base : détecté par pixels,
+           re-rendu sans le suspect (état de Maharo inchangé), les
+           éléments légitimes restent superposés.
+   Chercher [V20-1]..[V20-4], [V20-TESTABLE], [SECTION-RENDU].
+   ===================================================================== */
+/* [V20-TESTABLE] fonctions pures */
+function cibleSeekV20(clip,local){
+ const a=(clip&&clip.a)||0,vit=(clip&&clip.vitesse)||1;
+ const duree=clip&&clip.dureeSrc?clip.dureeSrc:Infinity;
+ return Math.max(0,Math.min(a+Math.max(0,local||0)*vit,
+  Number.isFinite(duree)?Math.max(0,duree-.05):Infinity))}
+function statsPixelsV20(data){
+ if(!data||!data.length)return{frac:0,moy:0};
+ let clairs=0,somme=0,n=0;
+ for(let k=0;k<data.length;k+=4){
+  const lum=.299*data[k]+.587*data[k+1]+.114*data[k+2];
+  somme+=lum;n++;if(lum>25)clairs++}
+ return{frac:n?clairs/n:0,moy:n?somme/n:0}}
+function imageMasqueeV20(base,frame){
+ /* base quasi noire, frame du clip nettement pas noire = masquée.
+    Une vraie scène sombre du clip ne déclenche rien. */
+ return !!base&&!!frame&&base.frac<.02&&base.moy<14&&
+  frame.frac>.12&&frame.moy>20}
+function suspectMasqueV20(l,t){
+ if(!l||l.visible===false)return false;
+ if(l.t0!=null&&l.dureeBloc!=null&&!(t>=l.t0&&t<l.t0+l.dureeBloc))
+  return false;
+ if(l.type==='canvasBlanc'||l.type==='vierge'||l.type==='storyboard')
+  return true;
+ if(l.type==='degrade')return (l.opacite==null?1:l.opacite)>=.85;
+ if(l.type==='effet')return l.filtre==='sombre'||
+  (['flou','halftone','pixel'].includes(l.filtre)&&
+   (l.intensite==null?55:l.intensite)>=70);
+ if(l.type==='forme')return (l.w||0)>=.9&&(l.h||0)>=.9&&
+  (l.opacite==null?1:l.opacite)>=.9;
+ return false}
+function audioRecuperableV20(clip,audioClips){
+ if(!clip||clip.principal||clip.photo||clip.blob)return null;
+ const liste=audioClips||[];
+ return liste.find(a=>a&&a.blob&&a.clipId===clip.id)||
+  liste.find(a=>a&&a.blob&&clip.name&&a.name===clip.name)||null}
+function ordreCompositingV20(infos){
+ /* dessous d'abord (grande piste), dessus ensuite : les éléments
+    courts au-dessus du clip importé restent au-dessus. */
+ return [...(infos||[])].sort((a,b)=>
+  (b.piste==null?3:b.piste)-(a.piste==null?3:a.piste)||
+  (a.index||0)-(b.index||0))}
+/* [/V20-TESTABLE] */
+
+const infosV20=new Set();
+function infoUneFoisV20(cle,texte){
+ if(infosV20.has(cle))return;infosV20.add(cle);
+ try{info(texte)}catch(e){}}
+
+/* [V20-1] récupérer l'image depuis l'audio synchro lié (même fichier) */
+function recupererBlobsV20(){
+ let recupere=false;
+ for(const c of clipsInit()){
+  if(c.principal||c.photo)continue;
+  if(!c.blob){
+   const a=audioRecuperableV20(c,ED.audioClips||[]);
+   if(a){c.blob=a.blob;recupere=true;
+    if(clipCache.has(c.id)){clipCache.delete(c.id)}}}
+  /* élément en erreur réseau/décodage : repartir d'un élément neuf */
+  const entree=clipCache.get(c.id);
+  if(entree&&entree.elm&&entree.elm.tagName==='VIDEO'&&
+     (entree.elm.error||entree.elm.networkState===3)){
+   try{URL.revokeObjectURL(entree.url)}catch(e){}
+   clipCache.delete(c.id);recupere=true}}
+ if(recupere)infoUneFoisV20('blob',
+  'Image du média importé récupérée depuis son audio synchro');
+ return recupere}
+
+/* [V20-2] vidéo importée attachée au document (cachée), décodable Safari */
+function attacherElmV20(c,elm){
+ if(!elm||elm.tagName!=='VIDEO'||c.principal)return elm;
+ elm.playsInline=true;elm.setAttribute('playsinline','');
+ elm.preload='auto';
+ if(!elm.isConnected){
+  elm.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;'+
+   'opacity:0;pointer-events:none;z-index:-1';
+  document.body.append(elm)}
+ if(!elm._v20Ecoute){
+  elm._v20Ecoute=true;
+  const pret=()=>demanderRendu();
+  elm.addEventListener('loadeddata',pret);
+  elm.addEventListener('canplay',pret);
+  elm.addEventListener('seeked',pret)}
+ if(elm.readyState===0&&c.blob){try{elm.load()}catch(e){}}
+ return elm}
+const elmClipOrigV20=elmClip;
+elmClip=function(c){
+ recupererBlobsV20();
+ return attacherElmV20(c,elmClipOrigV20(c))};
+
+/* [V20-2] seek forcé + primer de décodage, image seule (son inchangé :
+   le clip importé reste muet quand l'audio séparé porte le son) */
+function forcerFrameV20(info){
+ const c=info.clip;if(!c||c.principal||c.photo||c.freeze)return;
+ const elm=elmClip(c);
+ if(!elm||elm.tagName!=='VIDEO')return;
+ const cible=cibleSeekV20(c,info.local);
+ const lie=(ED.audioClips||[]).some(a=>a.clipId===c.id);
+ if(lie)elm.muted=true;
+ if(elm.readyState>=1&&!elm.seeking&&
+    Math.abs(elm.currentTime-cible)>.25){
+  try{elm.currentTime=cible}catch(e){}}
+ if(ED.playing){
+  if(elm.paused&&elm.readyState>=2)elm.play().catch(()=>{});
+  return}
+ /* en pause, Safari ne décode parfois qu'après un play : primer muet,
+    pause immédiate, retour à la cible, rendu demandé. Aucun son émis. */
+ if(elm.readyState<2&&!exportEnCours){
+  const maintenant=performance.now();
+  if(maintenant-(elm._v20Primer||0)<900)return;
+  elm._v20Primer=maintenant;
+  const muteAvant=elm.muted;elm.muted=true;
+  elm.play().then(()=>{
+   if(!ED.playing){elm.pause();
+    if(Math.abs(elm.currentTime-cible)>.25){
+     try{elm.currentTime=cible}catch(e){}}}
+   elm.muted=muteAvant||lie;demanderRendu();
+  }).catch(()=>{elm.muted=muteAvant||lie;demanderRendu()})}}
+const syncClipsVideoOrigV20=syncClipsVideo;
+syncClipsVideo=function(joue,seek=true){
+ recupererBlobsV20();
+ const infos=syncClipsVideoOrigV20(joue,seek);
+ for(const info of ordreCompositingV20(infos))forcerFrameV20(info);
+ return infos};
+
+/* [V20-3] contrôle pixels base vs frame, redessin cover sous les éléments */
+const toileStatsV20=document.createElement('canvas');
+toileStatsV20.width=toileStatsV20.height=24;
+function statsSourceV20(source){
+ try{
+  const g=toileStatsV20.getContext('2d');
+  g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;
+  g.globalCompositeOperation='source-over';
+  g.clearRect(0,0,24,24);g.drawImage(source,0,0,24,24);
+  return statsPixelsV20(g.getImageData(0,0,24,24).data);
+ }catch(e){return null}}
+const decisionsV20=new WeakMap();
+function dessinerClipCoverV20(g,info,W,H){
+ const c=info.clip,elm=elmClip(c);
+ if(!elm||elm.tagName!=='VIDEO'||elm.readyState<2)return false;
+ const nw=elm.videoWidth,nh=elm.videoHeight;
+ if(!nw||!nh)return false;
+ const tr=c.transform||{};
+ const scale=(tr.scale==null||tr.scale<.2||tr.scale>5)?1:tr.scale;
+ const dx=Math.abs(tr.x||0)>.6?0:(tr.x||0)*W;
+ const dy=Math.abs(tr.y||0)>.6?0:(tr.y||0)*H;
+ g.save();
+ g.globalAlpha=(c.opacite==null||c.opacite<.05)?1:clamp(c.opacite,0,1);
+ g.globalCompositeOperation='source-over';
+ g.translate(W/2+dx,H/2+dy);g.scale(scale,scale);g.translate(-W/2,-H/2);
+ const k=Math.max(W/nw,H/nh),dw=nw*k,dh=nh*k;
+ try{g.drawImage(elm,(W-dw)/2,(H-dh)/2,dw,dh)}catch(e){}
+ g.restore();return true}
+function reparerBaseV20(g,W,H,t){
+ const infos=ordreCompositingV20(clipsAuTemps(t))
+  .filter(i=>!i.clip.principal&&!i.clip.photo&&!i.clip.freeze);
+ if(!infos.length)return false;
+ let repare=false;
+ for(const info of infos){
+  forcerFrameV20(info);
+  const elm=elmClip(info.clip);
+  if(!elm||elm.tagName!=='VIDEO'||elm.readyState<2)continue;
+  const cle=info.clip.id+'|'+ED.version;
+  const avant=decisionsV20.get(g.canvas);
+  const maintenant=performance.now();
+  let repair=avant&&avant.cle===cle&&maintenant-avant.quand<350?
+   avant.repair:null;
+  if(repair===null){
+   repair=imageMasqueeV20(statsSourceV20(g.canvas),
+    statsSourceV20(elm));
+   decisionsV20.set(g.canvas,{cle,quand:maintenant,repair})}
+  if(repair&&dessinerClipCoverV20(g,info,W,H))repare=true}
+ if(repare)infoUneFoisV20('base',
+  'Média importé redessiné sous les éléments (fond/masque corrigé)');
+ return repare}
+const dessinerBaseOrigV20=dessinerBase;
+dessinerBase=function(g,W,H,pleinCadre,temps){
+ recupererBlobsV20();
+ dessinerBaseOrigV20(g,W,H,pleinCadre,temps);
+ const t=temps==null?(ED.playhead||0):temps;
+ reparerBaseV20(g,W,H,t)};
+
+/* [V20-4] après tout le rendu : si l'image finale reste noire alors que
+   la frame importée ne l'est pas, un suspect plein écran / le masque /
+   un pré-rendu noir recouvre. Re-rendu sans suspect, état inchangé,
+   éléments courts légitimes toujours superposés par le rendu normal. */
+const rendreOrigV20=rendre;
+rendre=function(canvas,W,H,temps){
+ rendreOrigV20(canvas,W,H,temps);
+ const t=temps==null?(ED.playhead||0):temps;
+ const infos=ordreCompositingV20(clipsAuTemps(t))
+  .filter(i=>!i.clip.principal&&!i.clip.photo&&!i.clip.freeze);
+ if(!infos.length)return;
+ const info=infos[infos.length-1];
+ const elm=elmClip(info.clip);
+ if(!elm||elm.tagName!=='VIDEO'||elm.readyState<2)return;
+ /* contrôle pixels en cache 350 ms : pas de readback à chaque frame */
+ const cleF='final|'+info.clip.id+'|'+ED.version;
+ const avantF=decisionsV20.get(canvas);
+ const maintenantF=performance.now();
+ let masquee=avantF&&avantF.cle===cleF&&
+  maintenantF-avantF.quand<350?avantF.repair:null;
+ if(masquee===null){
+  masquee=imageMasqueeV20(statsSourceV20(canvas),statsSourceV20(elm));
+  decisionsV20.set(canvas,{cle:cleF,quand:maintenantF,repair:masquee})}
+ if(!masquee)return;
+ const suspects=(ED.layers||[]).filter(l=>suspectMasqueV20(l,t));
+ const masqueAvant=ED.masque;
+ const preRenduNoir=typeof preRendu!=='undefined'&&
+  preRendu.frames&&preRendu.frames.length>0;
+ if(!suspects.length&&!masqueAvant&&!preRenduNoir)return;
+ if(preRenduNoir&&typeof viderPreRendu==='function')
+  viderPreRendu(true);
+ const vis=suspects.map(l=>l.visible);
+ suspects.forEach(l=>l.visible=false);
+ ED.masque=null;
+ try{rendreOrigV20(canvas,W,H,temps)}
+ finally{
+  suspects.forEach((l,k)=>l.visible=vis[k]);
+  ED.masque=masqueAvant}
+ infoUneFoisV20('suspect',
+  'Image du média importé dégagée : un fond/effet la recouvrait')};
+
+/* [V20-2] chien de garde : en pause sur le clip importé, la frame finit
+   par arriver sans que Maharo ait à cliquer partout. */
+setInterval(()=>{
+ if(!editeurOuvert)return;
+ recupererBlobsV20();
+ const infos=ordreCompositingV20(clipsAuTemps(ED.playhead||0));
+ for(const info of infos)forcerFrameV20(info);
+},700);
+
+window.__toileV20={cibleSeekV20,statsPixelsV20,imageMasqueeV20,
+ suspectMasqueV20,audioRecuperableV20,ordreCompositingV20,
+ recupererBlobsV20};
+
 })();
 </script>
 </body>
