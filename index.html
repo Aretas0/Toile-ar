@@ -12052,19 +12052,35 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    V31 — détourages régénérés à l'identique, contours nets et
    présentables (1896x1000), mêmes noms PNG, cache-bust ?v=31.
    V37 — qualité + tracking rapide : aperçu caméra 1920x1080 net,
-   piste clonée réduite 854x480 pour MindAR (downscale interne),
+   piste clonée réduite 640x360 pour MindAR (downscale interne),
    90 i/s visés des deux côtés. Cache-bust ?v=37.
    V38 — AR figé à l'écran quand on retourne la caméra / tableau
    absent : targetLost ne part pas toujours quand le flux s'arrête
    (flip avant/arrière), l'ancre restait visible avec sa dernière
    pose. V38 cache explicitement l'AR à targetLost, au flip et si
    le flux vidéo se fige, puis relance tracking + calculs sur le
-   nouveau flux (dual 1080 aperçu / 854 tracking, bonne face).
-   Cache-bust ?v=38. */
+   nouveau flux (dual 1080 aperçu / 640 tracking, bonne face).
+   Cache-bust ?v=38.
+   V39 — tracking boost max, retard caméra/AR proche de 0 :
+   filtre One Euro quasi sans retard, warmup 1 / miss 3,
+   tracking interne 640x360 à 120 i/s demandés (aperçu 1080p
+   gardé), rendu pixelRatio 1, compteur de poses allégé,
+   prédiction de pose bornée (compensation d'âge de pose,
+   max ~33 ms) sur calques + plan vidéo, et caméra selfie en
+   miroir synchronisée aperçu + canvas AR (calque adapté).
+   Cache-bust ?v=39.
+   V40 — retard cible 5 ms (Maharo : « 5 ms si possible ») :
+   prédiction extrapolée pour ne laisser que ~5 ms de retard
+   résiduel estimé, tracking interne 512x288 à 120 i/s demandés,
+   filtre quasi sans lissage, boucle de prédiction allégée.
+   Limite honnête : exposition caméra + intervalle de frame
+   Safari (souvent 60 i/s = 16,7 ms) rendent 5 ms réels non
+   garantis sur iPhone ; on vise le minimum possible.
+   Cache-bust ?v=40. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=38';
+  const V = '?v=40';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12089,7 +12105,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v38 : démarrage…';
+  bandeau.textContent = 'AR v40 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12237,7 +12253,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v38 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v40 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -12372,8 +12388,13 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
        0,0001/10 retardait trop ; 0,0005/100 vise l'équilibre Artivive.
        missTolerance 18 gardait une vieille pose figée trop longtemps
        quand la détection décroche : 8 réagit sans clignoter. */
-    filterMinCF: 0.0005, filterBeta: 100,
-    warmupTolerance: 3, missTolerance: 8,
+    /* [V39] Retard proche de 0 : minCF relevé (moins de lissage
+       au repos) et beta très haut (suit le mouvement sans traîner).
+       Contrepartie assumée : un peu plus de micro-tremblement au
+       repos qu'en v38, au profit du temps réel demandé. */
+    /* [V40] Retard cible 5 ms : lissage encore réduit. */
+    filterMinCF: 0.0012, filterBeta: 1000,
+    warmupTolerance: 1, missTolerance: 2,
     showStats: false, uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes'
   });
 
@@ -12386,14 +12407,14 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   /* [V37-QUALITE] Aperçu net + tracking rapide, sans deux caméras :
      UN flux caméra demandé en 1920x1080 à 90 i/s visés pour
      l'aperçu affiché, et une piste CLONÉE du même flux réduite en
-     854x480 à 90 i/s visés donnée à MindAR. Le downscale est donc
-     interne au tracking : MindAR calcule sur 854x480 (poses/s
+     640x360 à 90 i/s visés donnée à MindAR. Le downscale est donc
+     interne au tracking : MindAR calcule sur 640x360 (poses/s
      élevées, peu de retard), l'œil voit le 1080p. Même source,
      même cadrage 16:9, object-fit cover identique des deux côtés.
      Safari/iPhone plafonne souvent la caméra web à 60 i/s : 90 est
      demandé, le réel dépend du téléphone. Replis honnêtes, jamais
      d'écran noir : clone impossible = flux 1080p partagé aperçu +
-     tracking ; demande 1080p refusée = flux 854x480 unique (v36). */
+     tracking ; demande 1080p refusée = flux 640x360 unique (v36). */
   let apercuHDV37 = null, pisteApercuV37 = null, modeCameraV37 = 'init';
   const reglagesPisteV37 = piste => {
     try { return (piste && piste.getSettings) ? piste.getSettings() : {}; }
@@ -12437,7 +12458,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
          flip avant/arrière ou changement qualité/fps : l'origine
          fait stop/start, targetLost peut ne pas partir et l'AR
          resterait figée. On cache tout et on relance les calculs
-         en dual 1080/854 sur le NOUVEAU flux, bonne face comprise. */
+         en dual 1080/640 sur le NOUVEAU flux, bonne face comprise. */
       if (c && c.video && redemarre && !forcerCameraTracking) {
         cacherToutARV38('flip');
         pretAffiche = false;
@@ -12449,11 +12470,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         const faceV38 = (typeof S !== 'undefined' && S && S.face) ||
           'environment';
         const base = { facingMode: { ideal: faceV38 },
-          frameRate: { ideal: 90, max: 90 } };
+          frameRate: { ideal: 120, max: 120 } };
         const demandeHD = { audio: c.audio || false, video: {
           ...base, width: { ideal: 1920 }, height: { ideal: 1080 } } };
         const demandeTracking = { audio: c.audio || false, video: {
-          ...base, width: { ideal: 854 }, height: { ideal: 480 } } };
+          ...base, width: { ideal: 512 }, height: { ideal: 288 } } };
         return gumDirect(demandeHD).then(async fluxHD => {
           const pisteHD = fluxHD.getVideoTracks()[0];
           if (pisteApercuV37 && pisteApercuV37 !== pisteHD) {
@@ -12464,13 +12485,19 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
           try {
             if (!pisteHD || !pisteHD.clone) throw new Error('clone');
             const pisteTracking = pisteHD.clone();
+            /* [V39] contentHint motion : le navigateur privilégie
+               la fluidité/faible latence pour la piste tracking. */
+            try { pisteTracking.contentHint = 'motion'; } catch (e) {}
+            /* [V40] 512x288 : moins de pixels à calculer par
+               pose, plus de poses/seconde, retard réduit.
+               Contrepartie : détection moins tolérante de loin. */
             await pisteTracking.applyConstraints({
-              width: { ideal: 854 }, height: { ideal: 480 },
-              frameRate: { ideal: 90, max: 90 } });
+              width: { ideal: 512 }, height: { ideal: 288 },
+              frameRate: { ideal: 120, max: 120 } });
             const rHD = reglagesPisteV37(pisteHD);
             const rTr = reglagesPisteV37(pisteTracking);
-            modeCameraV37 = (rHD.width >= 1280 && rTr.width <= 960)
-              ? 'dual-1080-apercu-854-tracking'
+            modeCameraV37 = (rHD.width >= 1280 && rTr.width <= 768)
+              ? 'dual-1080-apercu-512-tracking'
               : 'dual-reduit-par-safari';
             return new MediaStream([pisteTracking]);
           } catch (e) {
@@ -12480,7 +12507,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
             return fluxHD;
           }
         }).catch(() => {
-          modeCameraV37 = 'repli-854';
+          modeCameraV37 = 'repli-512';
           return gumDirect(demandeTracking);
         });
       }
@@ -12516,10 +12543,10 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       }
       const rendu = sceneEl.renderer;
       if (rendu && rendu.setPixelRatio) {
-        /* [V37-QUALITE] 1,25x : calques plus nets qu'à 1x (v36),
-           sans affamer le tracker comme la pleine densité retina.
-           L'aperçu caméra, lui, est en 1080p natif, non concerné. */
-        rendu.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+        /* [V39] pixelRatio 1 : chaque pixel de rendu en moins,
+           c'est du CPU rendu au tracker et moins de retard.
+           L'aperçu caméra reste en 1080p natif, non concerné. */
+        rendu.setPixelRatio(1);
         if (rendu.setSize) rendu.setSize(window.innerWidth,
           window.innerHeight, false);
       }
@@ -12544,7 +12571,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v38 : redémarrage 2 tableaux…');
+    dire('AR v40 : redémarrage 2 tableaux…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12552,7 +12579,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v38 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v40 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12577,11 +12604,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v38 : 2 tableaux prêts — vise un tableau', 6000);
+      dire('AR v40 : 2 tableaux prêts — vise un tableau', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v38 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v40 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12600,7 +12627,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v38 : 2 tableaux prêts — vise un tableau', 6000);
+        dire('AR v40 : 2 tableaux prêts — vise un tableau', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12612,7 +12639,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v38 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v40 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -12620,22 +12647,34 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   /* [V37-QUALITE] Compteur honnête : poses MindAR réellement
      reçues/s (changements de matrice ancre), mesuré en continu,
      plus les réglages réels aperçu/tracking pour vérifier sur
-     l'iPhone que le dual 1080/854 tient. */
-  let posesV37 = 0, posesParSecondeV37 = 0, derniereMatriceV37 = '';
-  const debutCompteurV37 = performance.now();
+     l'iPhone que le dual 1080/640 tient. */
+  /* [V39] Compteur allégé : avant, map+join de 16 nombres à
+     chaque frame (allocations = micro-retards). Maintenant :
+     comparaison de 3 nombres, fenêtre glissante d'1 s. */
+  let posesV37 = 0, posesParSecondeV37 = 0;
+  let dernierePoseV39 = [0, 0, 0], fenetrePosesV39 = performance.now();
+  const ancreCompteurV39 = ancresV38[0] || null;
   const compterPosesV37 = () => {
     requestAnimationFrame(compterPosesV37);
-    const a = document.querySelector('[mindar-image-target]');
-    const o = a && a.object3D;
-    if (!o || !o.visible) return;
-    const cle = o.matrixWorld.elements.map(n => n.toFixed(4)).join(',');
-    if (cle !== derniereMatriceV37) { derniereMatriceV37 = cle; posesV37++; }
-    const ecoule = (performance.now() - debutCompteurV37) / 1000;
-    if (ecoule > 0) posesParSecondeV37 = Math.round(posesV37 / ecoule);
+    const o = ancreCompteurV39 && ancreCompteurV39.object3D;
+    if (o && o.visible) {
+      const e = o.matrixWorld.elements;
+      if (Math.abs(e[12] - dernierePoseV39[0]) > 0.00005 ||
+          Math.abs(e[13] - dernierePoseV39[1]) > 0.00005 ||
+          Math.abs(e[14] - dernierePoseV39[2]) > 0.00005) {
+        dernierePoseV39[0] = e[12]; dernierePoseV39[1] = e[13];
+        dernierePoseV39[2] = e[14]; posesV37++;
+      }
+    }
+    const maintenant = performance.now();
+    if (maintenant - fenetrePosesV39 >= 1000) {
+      posesParSecondeV37 = posesV37; posesV37 = 0;
+      fenetrePosesV39 = maintenant;
+    }
   };
   requestAnimationFrame(compterPosesV37);
   window.__toileV37 = { posesParSeconde: () => posesParSecondeV37,
-    cibleFps: 90, modeCamera: () => modeCameraV37,
+    cibleFps: 120, modeCamera: () => modeCameraV37,
     apercu: () => reglagesPisteV37(pisteApercuV37),
     tracking: () => {
       const sys = systeme();
@@ -12686,6 +12725,151 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       }
     } catch (e) {}
   }, 300);
+  /* [V39-MIROIR] Caméra selfie en mode miroir, calque adapté.
+     L'origine miroite video() + canvas dans zoomer(), mais
+     l'aperçu HD ajouté après coup (v37) pouvait naître sans le
+     miroir, et le canvas AR se retrouvait inversé par rapport
+     à l'aperçu. Ici on synchronise en continu, de façon
+     idempotente : aperçu HD, vidéo MindAR visible en repli et
+     canvas AR reçoivent le même scaleX négatif en face 'user',
+     zoom conservé. Le calcul MindAR lit les frames brutes :
+     le CSS ne change rien au tracking, seulement l'affichage,
+     donc le calque suit l'image miroir exactement. */
+  function appliquerMiroirV39() {
+    try {
+      const face = (typeof S !== 'undefined' && S && S.face) || 'environment';
+      const cibles = [];
+      if (apercuHDV37) cibles.push(apercuHDV37);
+      document.querySelectorAll('body>video').forEach(v => {
+        if (!cibles.includes(v)) cibles.push(v);
+      });
+      if (sceneEl.canvas) cibles.push(sceneEl.canvas);
+      /* Zoom : reprendre la magnitude déjà posée par zoomer()
+         (zoom matériel = 1, zoom numérique = k), ne changer
+         que le signe selon la face. */
+      let k = 1;
+      for (const el of cibles) {
+        const m = Math.abs(parseFloat(el.style.scale));
+        if (m > 0) { k = m; break; }
+      }
+      const valeur = face === 'user' ? (-k + ' ' + k) : (k + ' ' + k);
+      for (const el of cibles) {
+        if (el.style.scale !== valeur) el.style.scale = valeur;
+        el.style.transformOrigin = 'center center';
+      }
+      return face === 'user';
+    } catch (e) { return false; }
+  }
+  /* [V40-TESTABLE] Retard cible 5 ms. La pose affichée date de
+     l'âge depuis son arrivée + le pipeline caméra/calcul,
+     estimé à un intervalle de pose. On extrapole donc de
+     (âge + intervalle - 5 ms) pour que le calque corresponde
+     à l'instant présent moins ~5 ms. Horizon borné à 50 ms
+     anti-dépassement en arrêt brutal ; à vitesse nulle, aucun
+     décalage inventé. 5 ms réels non garantis (voir V40). */
+  const RETARD_CIBLE_MS_V40 = 5;
+  function horizonPredictionV40(ageMs, intervalleMs, vitesse) {
+    if (!(vitesse > 0.02)) return 0;
+    const intervalle = Math.min(33, Math.max(4, intervalleMs || 16));
+    const h = Math.max(0, ageMs || 0) + intervalle -
+      RETARD_CIBLE_MS_V40;
+    return Math.min(50, Math.max(0, h)) / 1000;
+  }
+  const horizonPredictionV39 = horizonPredictionV40;
+  /* [V40-PREDICTION] Retard cible 5 ms : extrapolation de la
+     pose brute avec sa vitesse mesurée (horizon borné 50 ms,
+     décalage borné à 4,5 % de la largeur du tableau).
+     Correction locale sur les enfants de l'ancre (groupe
+     calques, groupe origine, plan vidéo Artivive) : l'ancre
+     MindAR reste brute, aucun second lissage. */
+  const predictionsV39 = ancresV38.map(ancre => ({
+    ancre, init: false, pos: null, quat: null, vel: null,
+    dernierChangement: 0, intervalle: 16, enfants: []
+  }));
+  const _pPos = (typeof THREE !== 'undefined') ? new THREE.Vector3() : null;
+  const _pQuat = (typeof THREE !== 'undefined') ? new THREE.Quaternion() : null;
+  const _pEch = (typeof THREE !== 'undefined') ? new THREE.Vector3() : null;
+  const _pDelta = (typeof THREE !== 'undefined') ? new THREE.Vector3() : null;
+  const _pInv = (typeof THREE !== 'undefined') ? new THREE.Quaternion() : null;
+  function enfantsPredictionV39(ancre) {
+    const liste = [];
+    const ids = ancre === entite
+      ? ['groupeStableFleursV31', 'planArtiviveV35']
+      : ['groupeStableOrigineV31'];
+    for (const id of ids) {
+      const el = document.getElementById(id);
+      if (el && el.object3D) {
+        liste.push({ el, base: el.object3D.position.clone() });
+      }
+    }
+    return liste;
+  }
+  function bouclePredictionV39(maintenant) {
+    requestAnimationFrame(bouclePredictionV39);
+    if (typeof THREE === 'undefined') return;
+    for (const e of predictionsV39) {
+      const obj = e.ancre.object3D;
+      if (!obj || !obj.visible) { e.init = false; continue; }
+      /* [V40] updateWorldMatrix sans les enfants : moins de
+         calcul par frame que updateMatrixWorld(true). */
+      obj.updateWorldMatrix(true, false);
+      obj.matrixWorld.decompose(_pPos, _pQuat, _pEch);
+      if (!e.init) {
+        e.pos = _pPos.clone(); e.quat = _pQuat.clone();
+        e.vel = new THREE.Vector3();
+        e.dernierChangement = maintenant; e.init = true;
+        e.enfants = enfantsPredictionV39(e.ancre);
+        for (const enfant of e.enfants) {
+          enfant.el.object3D.position.copy(enfant.base);
+        }
+        continue;
+      }
+      const bouge = e.pos.distanceToSquared(_pPos) > 1e-10 ||
+        e.quat.angleTo(_pQuat) > 0.0002;
+      if (bouge) {
+        const dt = Math.max(2, maintenant - e.dernierChangement);
+        e.intervalle = e.intervalle * 0.35 + dt * 0.65;
+        _pDelta.copy(_pPos).sub(e.pos).divideScalar(dt / 1000);
+        if (_pDelta.length() > 4) _pDelta.setLength(4);
+        e.vel.lerp(_pDelta, 0.85);
+        e.pos.copy(_pPos); e.quat.copy(_pQuat);
+        e.dernierChangement = maintenant;
+        if (!e.enfants.length) e.enfants = enfantsPredictionV39(e.ancre);
+      }
+      const age = maintenant - e.dernierChangement;
+      const horizon = horizonPredictionV40(age, e.intervalle,
+        e.vel.length());
+      _pDelta.copy(e.vel).multiplyScalar(horizon);
+      if (_pDelta.length() > 0.045) _pDelta.setLength(0.045);
+      _pInv.copy(_pQuat).invert();
+      _pDelta.applyQuaternion(_pInv);
+      for (const enfant of e.enfants) {
+        enfant.el.object3D.position.copy(enfant.base).add(_pDelta);
+      }
+    }
+  }
+  requestAnimationFrame(bouclePredictionV39);
+  appliquerMiroirV39();
+  setInterval(appliquerMiroirV39, 250);
+  document.addEventListener('click', e => {
+    if (e.target.closest &&
+        e.target.closest('button[aria-label="tourner"]')) {
+      setTimeout(appliquerMiroirV39, 50);
+      setTimeout(appliquerMiroirV39, 600);
+    }
+  }, true);
+  sceneEl.addEventListener('arReady', () => {
+    appliquerMiroirV39();
+    setTimeout(appliquerMiroirV39, 400);
+  });
+  window.__toileV40 = { appliquerMiroirV39, horizonPredictionV40,
+    retardCibleMs: RETARD_CIBLE_MS_V40,
+    posesParSeconde: () => posesParSecondeV37,
+    modeCamera: () => modeCameraV37,
+    filtre: { filterMinCF: 0.0012, filterBeta: 1000,
+      warmupTolerance: 1, missTolerance: 2 },
+    tracking: '512x288', cibleFps: 120 };
+  window.__toileV39 = window.__toileV40;
   window.__toileV38 = { doitCacherARV38,
     vu: () => ancresV38.map(a => !!vuV38.get(a)),
     visible: () => ancresV38.map(a => !!(a.object3D && a.object3D.visible)),
@@ -12930,14 +13114,14 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 </script>
 
 <script>
-/* [SECTION-ARTIVIVE] [V38] (base V35) Interface caméra propre : plus aucun bouton
+/* [SECTION-ARTIVIVE] [V40] (base V39, retard cible 5 ms) Interface caméra propre : plus aucun bouton
    au milieu (Mode/Son/QR/Plein écran), import vidéo supprimé
    complètement. Un seul menu discret ⋯ en haut à gauche, fermé par
    défaut. Plein écran tenté dès l'ouverture, sinon au premier tap.
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=38';
+  const V='?v=40';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
@@ -12977,7 +13161,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if(texture||typeof THREE==='undefined'||!plan.object3D)return;
     texture=new THREE.VideoTexture(video);
     texture.colorSpace=THREE.SRGBColorSpace||texture.colorSpace;
-    texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;texture.generateMipmaps=false;if(texture.anisotropy!==undefined)texture.anisotropy=4;video.playbackRate=1;
+    texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;texture.generateMipmaps=false;if(texture.anisotropy!==undefined)texture.anisotropy=1; /* [V39] moins de coût GPU, moins de retard */video.playbackRate=1;
     const mesh=plan.getObject3D('mesh');
     if(mesh){mesh.material=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide});
       mesh.renderOrder=10;mesh.frustumCulled=false;}
