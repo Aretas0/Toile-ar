@@ -1109,6 +1109,7 @@ input[type=range]{touch-action:none}
 #edRoue canvas{width:min(76vw,300px);height:min(76vw,300px)}
 </style>
 <script>
+/* [SECTION-BASE] BLOC AJOUTÉ v3 — galerie, Modifier, calques, roue/pipette. L'origine au-dessus (774 lignes) ne se touche pas. */
 /* ===== Toile vivante v3 : galerie (+ vierge, partage, sélection rectangulaire,
    aperçus régénérés), Modifier refait (Cut timeline, Audio, Recadrer, Importer,
    Texte, Tracer+détourage, Ajuster, Formes, Effets, Télécharger), calques
@@ -2395,6 +2396,7 @@ function toilePartagee(cle,W,H){
   if(c.width!==W||c.height!==H){c.width=W;c.height=H}
   return c;
 }
+/* [SECTION-RENDU] rendre — compositing base + calques triés par piste (grande piste dessous, petite dessus), aperçu et export. */
 function rendre(canvas,W,H,temps){
   if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
   const t=temps==null?(ED.playhead||0):temps;
@@ -2726,6 +2728,7 @@ function majTitreOutil(){
   outilTitre.hidden=ED.onglet!=='tracer';
   if(t)outilTitre.textContent=t[1]+' — '+t[3];
 }
+/* [SECTION-PANNEAU] afficherPanneau — reconstruit le panneau selon ED.onglet (wrappers v11/v14/v15/v16/v17/v18 empilés, chercher afficherPanneauOrig). */
 function afficherPanneau(){
   const scrollPanneau=edPanneau.scrollTop,scrollOnglets=edOnglets.scrollLeft;
   const zo0=document.getElementById('clipOutils');
@@ -2817,12 +2820,14 @@ function syncClipsVideo(joue,seek=true){
   }
   return infos;
 }
+/* [SECTION-PLAYHEAD] allerTemps — seul déplacement volontaire de la ligne (scrub, lecture, navigation explicite). */
 function allerTemps(t,seek=true){
   ED.playhead=clamp(t,0,Math.max(0,dureeMontage()-.001));
   const infos=syncClipsVideo(!!ED.playing,seek);
   if(!infos.length)syncAudio(false); /* aucun son sans image présente */
   demanderRendu();majTimeline();
 }
+/* [SECTION-PLAYHEAD] lectureMontage — lecture/pause synchronisée image + son, fin de clip = tout en pause. */
 function lectureMontage(on){
   ED.playing=on;
   if(on){
@@ -2905,6 +2910,7 @@ function lancerInertie(vTemps){ /* sec/s, décroissance douce au lâcher */
   };
   inertieRaf=requestAnimationFrame(pas);
 }
+/* [SECTION-CUT] panneauCut — timeline Edit : transport Play centre, ruler, pistes, + import (vidéo + son séparé). */
 function panneauCut(){
   clipsInit();syncClipPrincipal();
   if(!src.video&&!ED.videoCree&&!ED.baseSupprime&&!ED.clipsVide&&!ED.clips.some(c=>!c.photo)){
@@ -3142,6 +3148,7 @@ function panneauCut(){
           kf.courbe===k))));
   }
 }
+/* [SECTION-PISTES] construirePistes — rangées dynamiques illimitées, en-têtes V/A, blocs déplaçables/rogneables, aimant 00:00. */
 function construirePistes(){
   if(!tl||!tl.interieur)return;
   const interieur=tl.interieur;interieur.replaceChildren();
@@ -3451,6 +3458,7 @@ function construirePistes(){
   }
   majTimeline();
 }
+/* [SECTION-PLAYHEAD] majTimeline — position visuelle de la ligne d'édition (playhead centré, timeline qui glisse dessous). */
 function majTimeline(){
   if(!tl||!tl.interieur)return;
   const W=tl.piste.clientWidth;if(!W)return;
@@ -3578,6 +3586,7 @@ function supprimerSelection(){
   syncClipPrincipal();apresModif();afficherPanneau();demanderRendu();
   info('Élément supprimé');
 }
+/* [SECTION-OUTILS-CLIP] afficherOutilsClip — outils du clip/élément sélectionné (Cut, Volume, Transformer, Masque, Copier…). */
 function afficherOutilsClip(){
   const ancien=document.getElementById('clipOutils');if(ancien)ancien.remove();
   const sel=blocSelObj();
@@ -3839,6 +3848,7 @@ function panneauVoixOff(){
     ED.voix?btn('Retirer',()=>{avantModif();ED.voix=null;apresModif();afficherPanneau()}):etiquette('')));
 }
 async function couperSilences(){ouvrirAutoCut('silences');acAnalyser()}
+/* [SECTION-AUTOCUT] v10 — AutoCut et flux rapide : analyser, proposer, appliquer, toujours annulable, sans IA. */
 /* ---------- v10 paquet 2 : AutoCut + flux rapide, analyse locale sans IA ----------
    Principe partout : analyser -> propositions -> aperçu -> appliquer.
    Rien n'est forcé : chaque résultat reste un bloc/keyframe modifiable,
@@ -5191,6 +5201,7 @@ document.addEventListener('pointerdown',e=>{
     edCalques.hidden=true;btnCalques.classList.remove('on');
   }
 },true);
+/* [SECTION-CALQUES] majCalques — panneau calques : haut = premier plan, bas = fond (voir [V18-5]). */
 function majCalques(){
   if(edCalques.hidden)return;
   edCalques.replaceChildren();
@@ -5654,6 +5665,7 @@ function brancherRogne(elm){
 }
 
 /* ---------- Ouverture / fermeture de l'éditeur ---------- */
+/* [SECTION-EDITEUR] ouvrirEditeur / fermerEditeur — entrée/sortie Modifier, restauration d'état. */
 async function ouvrirEditeur(index,etatRestaure){
   const p=prises[index];if(!p)return;
   viderGrand();
@@ -6013,6 +6025,7 @@ function restaurerEcran(ecranVise,indexVise){
   else voir(clamp(indexVise||0,0,prises.length-1));
 }
 
+/* [SECTION-OPTIM] v11 — optimisation max : qualité lecture, proxy, pré-rendu, export en morceaux, restauration après rafraîchissement. */
 /* ===== Paquet 3 (v11) : optimisation max + restauration après
    rafraîchissement + corrections timeline (bug vidéo Maharo).
    Mode Performance Auto/Léger/Équilibré/Qualité avec FPS mesuré,
@@ -7040,6 +7053,7 @@ window.__toilePerf={perf,qualiteEffective,etatMorceau,preparerFile,
   majCompteur();
 })();
 
+/* [SECTION-CREATION] v12 — brush, fusion/clipping/masque de calque, couleur pro, texte animé, CC SRT/karaoké, keyframes. */
 /* ================= Paquet 4 v12 : création =================
    Brush, fusion/clipping/masque, couleur pro, image pro,
    texte animé, CC SRT/karaoké, animation, effets. */
@@ -7721,6 +7735,7 @@ window.__toileCreation={normaliserHex,hexVersRgb,rgbVersHex,genererSRT,parserSRT
  srtTemps,interpolerAnimKfs,modeFusion,FUSIONS_V12,BRUSHES_V12,STYLES_TEXTE_V12};
 
 
+/* [SECTION-NICHE] v13 — plaque propre, fond vert, surface 4 coins, tracking, texte derrière, parallaxe, manga, scopes, TC, DaVinci. */
 /* ================= Paquet 5 v13 : niche montage + bugs lecture =================
    Plaque propre, surface 4 coins, fond vert, tracking, texte derrière,
    parallaxe, manga, scopes, cadence/timecode, DaVinci, clone/storyboard,
@@ -8835,6 +8850,7 @@ window.__toileNiche={alphaPlaqueV13,alphaChromaV13,despillV13,timecodeV13,
  genererEDLV13,genererXMLV13,rapportDavinciV13,scopesDepuisPixelsV13,
  ouvrirNiche,layoutTimelineV13};
 
+/* [SECTION-PC] v14 — interface PC grand écran, PWA, stockage galerie 1 mois, projet .toile, confiance/récupération. */
 /* ================= Paquet 6 v14 : PC / PWA / stockage / confiance =================
    Interface grand écran, raccourcis, galerie 1 mois + export avant
    suppression, projet portable .toile, enregistré/récupération.
@@ -9339,6 +9355,7 @@ window.__toilePC={estPC,appliquerModePC,expirationPrise,joursRestants,
   get prefs(){return prefsPC}};
 
 
+/* [SECTION-BOUTONS] v15 — toast visible partout, retour au tap, garde bouton sans fonction (chaque touche agit ou explique). */
 /* ================= v15 : audit boutons sans fonction =================
    Cause principale trouvée : info() écrivait dans #info (z-index 10,
    écran caméra), invisible sous l'éditeur (26), la galerie (20) et
@@ -9421,6 +9438,7 @@ afficherPanneau=function(){
 window.__toileBoutonsV15={toast:toileToast};
 
 
+/* [SECTION-PRO] v16 — montage pro inspiré FilmCraft : workspaces, Source/Program, trims, marqueurs, nesting, historique, autosave. */
 /* ================= v16 : montage pro inspiré FilmCraft + navigation pouce =================
    Principes publics repris, aucun code FilmCraft copié : workspaces,
    Source/Program, three-point, trims, marqueurs, nesting, historique,
@@ -9845,6 +9863,7 @@ window.__toileProV16={proDefautV16,plageProgramV16,plageSourceV16,razorV16,
  ajouterMarqueurV16,workspaceV16,ouvrirProV16};
 
 
+/* [SECTION-NAV-TEL] v17 — navigation téléphone Premiere/DaVinci : outils au-dessus timeline, en-têtes V/A, catégories bas de page. */
 /* ================= v17 : navigation téléphone Premiere / DaVinci =================
    Screens Maharo : outils de modification des clips AU-DESSUS de la
    timeline, en-têtes V/A (verrou, œil, M, S), ruler propre + playhead,
@@ -10401,6 +10420,355 @@ addEventListener('resize',()=>{const tel=estTelV17();
  if(editeurOuvert&&tel!==telV17Avant){telV17Avant=tel;afficherPanneau()}});
 window.__toileNavV17={MODES_V17,modePourOngletV17,snapTempsV17,etatSoloV17,
  centreTimelineV17,construireModesV17,construireToolbarV17,ameliorerEntetesV17};
+
+/* =====================================================================
+   [V18] CORRECTIONS TÉLÉPHONE + PC — screen Maharo du 25/12 13:17
+   Recherche rapide dans le code : chercher « [V18- » (un repère par zone)
+   ou « V18 » tout court. Carte des grandes sections du fichier :
+   [SECTION-BASE]      bloc ajouté v3, galerie + Modifier (après l'origine)
+   [SECTION-PANNEAU]   afficherPanneau : reconstruit le panneau d'onglet
+   [SECTION-CUT]       panneauCut : timeline Edit (transport, ruler, pistes)
+   [SECTION-PISTES]    construirePistes : rangées + en-têtes V/A + blocs
+   [SECTION-PLAYHEAD]  allerTemps / lectureMontage / majTimeline
+   [SECTION-OUTILS-CLIP] afficherOutilsClip : outils du clip sélectionné
+   [SECTION-CALQUES]   majCalques : panneau calques (haut = premier plan)
+   [SECTION-RENDU]     rendre : compositing base + calques (export inclus)
+   [SECTION-AUTOCUT]   v10 AutoCut / flux rapide
+   [SECTION-OPTIM]     v11 optimisation, proxy, pré-rendu, restauration
+   [SECTION-CREATION]  v12 brush, fusion, clipping, couleur, animation
+   [SECTION-NICHE]     v13 plaque propre, fond vert, tracking, manga, TC
+   [SECTION-PC]        v14 interface PC, PWA, stockage, projet .toile
+   [SECTION-BOUTONS]   v15 toast visible + garde bouton sans fonction
+   [SECTION-PRO]       v16 montage pro (workspaces, trims, marqueurs)
+   [SECTION-NAV-TEL]   v17 navigation téléphone (outils timeline, modes)
+   [V18-1] infos haut-gauche petites (perf + TC) sans gêner l'aperçu
+   [V18-2] désencombrer téléphone : en-têtes alignées, panneau non scrollé,
+           libellés courts, catégories/réinit. compacts, aucun chevauchement
+   [V18-3] playhead stable : clic Cut/onglet/mode/sélection ne déplace pas
+           la ligne d'édition, seul l'utilisateur la déplace (scrub, lecture,
+           précédent/suivant, marqueurs, Home/End restent volontaires)
+   [V18-4] bouton Calques enlevé en Vidéo (timeline = rangement/superposition)
+   [V18-5] ordre calques : haut du panneau = premier plan, bas = fond,
+           drag panneau + pistes timeline + rendu toujours d'accord
+   [V18-6] PC : timeline visible en hauteur, médias/inspecteur/catégories
+           sans écraser les pistes, infos petites
+   Règles respectées : origine (774 premières lignes) intacte, ajouts
+   uniquement dans le bloc ajouté, sw.js inchangé, rien publié,
+   chaque touche agit ou explique (message toast v15).
+   ===================================================================== */
+
+/* [V18-TESTABLE] fonctions pures (testées hors navigateur, voir rapport) */
+function pisteCalqueV18(l){
+ return l&&l.piste!=null&&Number.isFinite(+l.piste)?Math.round(+l.piste):
+  l&&l.type==='cc'?0:(l&&(l.type==='texte'||l.type==='heure'))?1:2}
+function trierCalquesV18(layers){
+ /* [V18-5] tableau = fond -> premier plan : grande piste (bas timeline)
+    d'abord, petite piste (haut timeline) en dernier = dessiné par-dessus.
+    À piste égale, l'ordre du tableau tranche (dernier = premier plan),
+    comme le rendu et comme l'affichage inversé du panneau Calques. */
+ return [...(layers||[])].sort((a,b)=>pisteCalqueV18(b)-pisteCalqueV18(a))}
+function pistesApresDragCalquesV18(layers,pistesAvant){
+ /* [V18-5] après un drag dans le panneau, on réattribue le même ensemble
+    de pistes (mêmes rangées timeline, pas de rangée créée/supprimée) dans
+    l'ordre du tableau : le calque monté prend la piste de celui qu'il a
+    dépassé, sans collision qui inverserait le rendu. */
+ const triees=[...(pistesAvant||[])].sort((a,b)=>b-a),out={};
+ (layers||[]).forEach((l,i)=>{if(triees[i]!=null)out[l.id]=triees[i]});
+ return out}
+function calquesMasquesPourV18(tel,mode,onglet){
+ /* [V18-4] téléphone : catégorie Vidéo = timeline qui range ; PC : onglet
+    Edit/cut = timeline visible. Ailleurs le panneau Calques reste utile. */
+ return tel?mode==='video':onglet==='cut'}
+function doitRestaurerPlayheadV18(avant,apres,playing,memeEdition){
+ /* [V18-3] restaurer seulement un saut subi pendant un clic, jamais la
+    lecture en cours ni un changement d'édition (ouverture/undo). */
+ return !!memeEdition&&!playing&&Number.isFinite(avant)&&
+  Number.isFinite(apres)&&Math.abs(apres-avant)>.002}
+function texteBadgePerfV18(nomMode,qualite){
+ /* [V18-1] badge court à l'écran, détail complet dans le title. */
+ return '⚡ '+nomMode+' · '+qualite+'p'}
+/* [/V18-TESTABLE] */
+
+/* [V18-1] + [V18-2] + [V18-6] CSS : infos discrètes, téléphone désencombré,
+   PC timeline en hauteur. Injecté en dernier : il gagne sur v14-v17. */
+const styleV18=document.createElement('style');
+styleV18.textContent=
+/* [V18-1] infos haut-gauche : petites pastilles translucides, jamais
+   les gros bandeaux du screen qui couvraient l'aperçu. Tap perf = réglages. */
+'#perfBadge{left:6px!important;top:6px!important;min-height:0!important;'+
+'padding:3px 8px!important;border-radius:999px!important;'+
+'background:#26222c99!important;font-size:10px!important;font-weight:700;'+
+'line-height:1.25;max-width:46vw;white-space:nowrap;overflow:hidden;'+
+'text-overflow:ellipsis;opacity:.85}' +
+'#perfBadge.alerte{opacity:1}' +
+'#nicheTC{left:6px!important;top:32px!important;padding:3px 8px!important;'+
+'border-radius:999px!important;background:#26222c99!important;'+
+'font-size:10px!important;line-height:1.25;max-width:46vw;white-space:nowrap;'+
+'overflow:hidden;text-overflow:ellipsis;opacity:.85;pointer-events:none}' +
+'#outilTitre{top:6px;font-size:11px;padding:4px 10px;max-width:62vw;'+
+'overflow:hidden;text-overflow:ellipsis}' +
+'#confiance{font-size:11px}' +
+/* [V18-4] Calques enlevé en Vidéo/Edit : la timeline range et superpose. */
+'body.calquesMasquesV18 #edCalquesBtn{display:none!important}' +
+'body.calquesMasquesV18 #edCalques{display:none!important}' +
+/* [V18-5] repères premier plan / fond dans le panneau Calques. */
+'.noteCalquesV18{font-size:11px;opacity:.8;margin:2px 0 6px;text-align:center}' +
+'.calqueLigne.premierPlanV18{box-shadow:inset 3px 0 0 #ffd60a}' +
+'.calqueLigne.fondV18{box-shadow:inset 3px 0 0 #8a8496}' +
+'@media(max-width:820px){' +
+/* [V18-2] téléphone : haut compact, aperçu dégagé. */
+'body:not(.pc) #edHaut{padding:6px 10px 2px;gap:6px}' +
+'body:not(.pc) #edHaut button{min-height:40px;padding:6px 14px}' +
+'body:not(.pc) #edHaut .mini{width:40px;height:40px;padding:9px}' +
+'body:not(.pc) #btnPleinEcran{width:44px;height:44px;right:8px;bottom:8px;font-size:21px}' +
+'body:not(.pc) #edCalquesBtn{width:46px;height:46px;right:8px;padding:11px}' +
+/* [V18-2] panneau timeline : pas de titre, poignée fine, réinit. compact
+   (la rangée pleine largeur du screen mangeait une ligne entière). */
+'body:not(.pc) #edPanneau:has(#edTimeline2){padding:4px 6px 2px}' +
+'body:not(.pc) #edPanneau:has(#edTimeline2) #edReinit{margin:2px auto 0!important;'+
+'min-height:34px!important;padding:5px 12px!important;font-size:12px!important}' +
+/* [V18-2] en-têtes V/A : fond plein (plus de dégradé qui laisse passer
+   les blocs dessous), badge sur une ligne, boutons toujours touchables. */
+'body:not(.pc) #tlEntetes{background:#26222c!important;'+
+'border-right:.7px solid #ffffff2a;border-radius:0 10px 10px 0}' +
+'body:not(.pc) .tlEntete .badgeV17{white-space:nowrap;font-size:10px}' +
+/* [V18-2] barre d'outils : libellés courts sur une ligne, pas de retour
+   à la ligne qui déborde sous les en-têtes. */
+'body:not(.pc) #tlOutilsV17>button,body:not(.pc) #tlOutilsV17 .outilV17{width:52px;min-height:50px}' +
+'body:not(.pc) #tlOutilsV17 .cercleWrap{width:52px}' +
+'body:not(.pc) #tlOutilsV17 .cercleWrap span{font-size:9px;max-width:52px;'+
+'white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+/* [V18-2] catégories bas : deux rangées plus basses, cibles gardées. */
+'body:not(.pc) #edOnglets{min-height:48px;padding:2px 6px}' +
+'body:not(.pc) #edOnglets button{min-height:44px;font-size:10px}' +
+'body:not(.pc) #navModesV17{padding:3px 4px calc(3px + env(safe-area-inset-bottom))}' +
+'body:not(.pc) #navModesV17 button{min-height:52px}' +
+'body:not(.pc) #edCalques{width:min(78vw,264px)}' +
+'body:not(.pc) .calqueLigne{gap:4px;padding:5px}' +
+'body:not(.pc) .calqueLigne canvas{width:38px;height:38px}' +
+'body:not(.pc) .calqueLigne .miniC{width:34px;height:34px;padding:8px}' +
+'}' +
+/* [V18-6] PC : grille avec rangée outils-clip dédiée (avant, #clipOutils
+   était un enfant de grille sans zone : piste implicite qui écrasait tout),
+   timeline en hauteur flexible, catégories toujours visibles en bas. */
+'body.pc #editeur{grid-template-columns:240px minmax(0,1fr) 340px;'+
+'grid-template-rows:auto minmax(0,1fr) auto auto;'+
+'grid-template-areas:"haut haut haut" "medias scene panneau" '+
+'"medias clipoutils clipoutils" "medias onglets onglets"}' +
+'body.pc.pcCut #editeur{grid-template-rows:auto minmax(100px,1fr) '+
+'minmax(240px,38dvh) auto auto;'+
+'grid-template-areas:"haut haut haut" "medias scene scene" '+
+'"medias panneau panneau" "medias clipoutils clipoutils" '+
+'"medias onglets onglets"}' +
+'body.pc #clipOutils{grid-area:clipoutils;padding:4px 6px}' +
+'body.pc #edOnglets button{min-height:46px;flex:1 1 0}' +
+'body.pc #pcMedias{padding:10px;gap:8px}' +
+'body.pc #pcMedias h2{font-size:16px}' +
+'body.pc .pcMedia img,body.pc .pcMedia video{width:44px;height:44px}' +
+'body.pc .pcInfo{font-size:12px;padding:7px 10px;margin:5px 0}' +
+/* [V18-6] panneau Edit PC : colonne flexible, les pistes prennent la
+   hauteur restante au lieu d'être coupées sous les catégories. */
+'body.pc #edPanneau:has(#edTimeline2){display:flex;flex-direction:column;'+
+'overflow:hidden;padding:6px 10px 4px}' +
+'body.pc #edPanneau:has(#edTimeline2) .titrePanneau{font-size:15px;margin:0 150px 2px 0}' +
+'body.pc #edPoigneePanneau{display:none}' +
+'body.pc #edPanneau:has(#edTimeline2) .pcInfo{white-space:nowrap;'+
+'overflow:hidden;text-overflow:ellipsis;padding:4px 8px;margin:2px 0}' +
+'body.pc #edPanneau:has(#edTimeline2) .pcInfo br{display:none}' +
+'body.pc #edTimeline2{flex:1;min-height:0;display:flex;flex-direction:column}' +
+'body.pc #tlTete,body.pc #tlGrad{flex:none}' +
+'body.pc #tlGrad{height:32px}' +
+'body.pc #tlPistes{flex:1;min-height:110px;height:auto!important;max-height:none}' +
+'body.pc #edPanneau:has(#edTimeline2) #edReinit{position:absolute;top:6px;right:10px;'+
+'margin:0!important;min-height:32px!important;padding:4px 10px!important;font-size:11px!important}' +
+'body.pc #perfBadge,body.pc #nicheTC{max-width:320px}' +
+'body.pc #bandeauStockage{font-size:12px;max-width:min(92vw,560px);padding:8px 10px}';
+document.head.append(styleV18);
+
+/* [V18-5] synchroniser tableau des calques et pistes timeline. */
+function synchroniserOrdreCalquesV18(){
+ if(!ED.layers)return;
+ for(const l of ED.layers)if(l.piste==null)l.piste=pisteCalqueV18(l);
+ ED.layers=trierCalquesV18(ED.layers)}
+
+/* [V18-4] visibilité du bouton Calques selon catégorie/onglet. */
+function majBoutonCalquesV18(){
+ const masques=calquesMasquesPourV18(estTelV17(),
+  estTelV17()?NAV17().mode:null,ED.onglet);
+ document.body.classList.toggle('calquesMasquesV18',masques);
+ if(masques){edCalques.hidden=true;btnCalques.classList.remove('on')}
+ btnCalques.title=masques?
+  'Calques : en Vidéo, la timeline fait le rangement et la superposition':
+  'Calques : haut = premier plan, bas = fond';
+ return masques}
+const btnCalquesOrigV18=btnCalques.onclick;
+btnCalques.onclick=()=>{
+ if(majBoutonCalquesV18()){
+  info('En Vidéo, la timeline fait le rangement et la superposition : '+
+   'glisse les blocs entre pistes, haut = premier plan, bas = fond');
+  return}
+ btnCalquesOrigV18()};
+
+/* [V18-2] aligner les en-têtes V/A exactement sur les pistes.
+   Cause du chevauchement du screen : le décalage était mesuré avant
+   l'insertion de la barre d'outils v17, les en-têtes démarraient donc
+   trop haut, par-dessus les libellés d'outils et le ruler. */
+function alignerEntetesV18(){
+ const entetes=document.getElementById('tlEntetes');
+ const pistes=document.getElementById('tlPistes');
+ if(!entetes||!pistes)return;
+ entetes.style.top=pistes.offsetTop+'px';
+ entetes.style.height=pistes.clientHeight+'px';
+ entetes.style.bottom='auto';
+ const interieur=document.getElementById('tlEntetesInterieur');
+ if(interieur)interieur.style.transform=
+  'translateY('+(-(pistes.scrollTop||0))+'px)'}
+
+/* [V18-2] libellés d'outils courts (le nom complet reste en title/aria). */
+const LIBELLES_COURTS_V18={'Rogner l’élément':'Rogner',
+ 'Importer dessus':'Importer','Extraire audio':'Audio',
+ 'Effets audio':'Fx audio','Montage pro':'Pro'};
+function raccourcirLibellesV18(){
+ const barre=document.getElementById('tlOutilsV17');
+ if(!barre)return;
+ barre.querySelectorAll('.cercleWrap span').forEach(s=>{
+  const court=LIBELLES_COURTS_V18[s.textContent.trim()];
+  if(court)s.textContent=court})}
+
+/* [V18-1] badge perf court, détail complet au survol/aria. */
+const majBadgePerfOrigV18=majBadgePerf;
+majBadgePerf=function(){
+ majBadgePerfOrigV18();
+ if(badgePerf.hidden)return;
+ const nomMode={auto:'Auto',leger:'Léger',equilibre:'Équilibré',
+  qualite:'Qualité'}[perf.mode]||perf.mode;
+ const mem=memoireEstimee();
+ badgePerf.textContent=texteBadgePerfV18(nomMode,qualiteEffective());
+ badgePerf.title='Performance '+nomMode+' · lecture '+qualiteEffective()+
+  'p'+(perfFps?' · '+perfFps+' fps':'')+' · projet ~'+
+  formatMo(mem.projet)+' — ouvrir les réglages optimisation'};
+
+/* [V18-5] panneau Calques : note d'ordre, repères 1er plan/fond,
+   drag qui réattribue les pistes sans collision (voir fonction pure). */
+const majCalquesOrigV18=majCalques;
+majCalques=function(){
+ synchroniserOrdreCalquesV18();
+ majCalquesOrigV18();
+ if(edCalques.hidden)return;
+ const titre=edCalques.querySelector('.titrePanneau');
+ if(titre&&!edCalques.querySelector('.noteCalquesV18')){
+  const note=el('div','noteCalquesV18',
+   'Haut = premier plan · Bas = fond');
+  titre.after(note)}
+ const lignes=[...edCalques.querySelectorAll('.calqueLigne')];
+ const affichage=[...ED.layers].reverse(); /* haut du panneau en premier */
+ lignes.forEach((ligne,i)=>{
+  const l=affichage[i];if(!l)return;
+  ligne.dataset.calqueId=l.id;
+  ligne.title=(i===0?'Premier plan (superposé à tous)':
+   i===lignes.length-1?'Fond (sous tous les autres)':
+   'Calque '+(i+1)+' sur '+lignes.length)+
+   ' — appui long + glisser pour changer la superposition';
+  ligne.classList.toggle('premierPlanV18',i===0&&lignes.length>1);
+  ligne.classList.toggle('fondV18',
+   i===lignes.length-1&&lignes.length>1)});
+};
+let dragCalquesV18=null;
+edCalques.addEventListener('pointerdown',e=>{
+ if(e.target.closest('button'))return;
+ dragCalquesV18={ids:ED.layers.map(l=>l.id),
+  pistes:ED.layers.map(l=>pisteCalqueV18(l))}},true);
+edCalques.addEventListener('pointerup',()=>{
+ const depart=dragCalquesV18;dragCalquesV18=null;
+ if(!depart)return;
+ const ids=ED.layers.map(l=>l.id);
+ if(ids.join('|')===depart.ids.join('|'))return; /* pas de réordonnancement */
+ const nouvelles=pistesApresDragCalquesV18(ED.layers,depart.pistes);
+ for(const l of ED.layers)if(nouvelles[l.id]!=null)l.piste=nouvelles[l.id];
+ synchroniserOrdreCalquesV18();
+ demanderRendu();
+ if(ED.onglet==='cut'&&tl){construirePistes();majTimeline()}
+ majCalques();
+ info('Superposition mise à jour : haut = premier plan, bas = fond')});
+
+/* [V18-3] + [V18-2] + [V18-6] panneau : playhead préservé au changement
+   d'onglet, panneau timeline jamais scrollé (transport toujours visible),
+   en-têtes réalignées après reconstruction complète. */
+const afficherPanneauOrigV18=afficherPanneau;
+afficherPanneau=function(){
+ const editionAvant=ED,ongletAvant=ED.onglet,
+  playheadAvant=ED.playhead||0,lectureAvant=!!ED.playing,
+  t0=performance.now();
+ synchroniserOrdreCalquesV18();
+ afficherPanneauOrigV18();
+ if(ED===editionAvant&&ED.onglet!==ongletAvant&&
+    doitRestaurerPlayheadV18(playheadAvant,ED.playhead||0,false,true)){
+  const cible=playheadAvant+
+   (lectureAvant?(performance.now()-t0)/1000:0);
+  allerTemps(clamp(cible,0,Math.max(0,dureeMontage())))}
+ if(ED.onglet==='cut')edPanneau.scrollTop=0;
+ majBoutonCalquesV18();
+ raccourcirLibellesV18();
+ alignerEntetesV18();majTimeline();
+ requestAnimationFrame(()=>{
+  if(ED.onglet==='cut')edPanneau.scrollTop=0;
+  alignerEntetesV18();majTimeline()})};
+
+/* [V18-4] changement de catégorie sans changement d'onglet (ex. Vidéo
+   alors qu'on est déjà sur Texte) : bouton Calques mis à jour aussi. */
+const construireModesOrigV18=construireModesV17;
+construireModesV17=function(){
+ construireModesOrigV18();majBoutonCalquesV18()};
+
+/* [V18-2] barre d'outils reconstruite : libellés courts + en-têtes
+   réalignées une fois la barre insérée au-dessus du ruler. */
+const construireToolbarOrigV18=construireToolbarV17;
+construireToolbarV17=function(){
+ construireToolbarOrigV18();
+ raccourcirLibellesV18();alignerEntetesV18()};
+
+/* [V18-5] pistes reconstruites (drag timeline inclus) : ordre tableau
+   resynchronisé sur les pistes avant de dessiner les rangées. */
+const construirePistesOrigV18=construirePistes;
+construirePistes=function(){
+ synchroniserOrdreCalquesV18();
+ construirePistesOrigV18();
+ alignerEntetesV18()};
+
+/* [V18-3] garde clic : onglet, catégorie, outil timeline ou sélection
+   d'un bloc ne déplacent pas la ligne d'édition. Exclus volontaires :
+   précédent/suivant (navigation), Retour/Refaire (historique), Play et
+   + import (autres gestes). Le scrub, la lecture et les marqueurs
+   restent les seuls déplacements, à la main de l'utilisateur. */
+document.addEventListener('click',e=>{
+ if(!editeurOuvert||ED.playing)return;
+ const cible=e.target.closest&&e.target.closest(
+  '#edOnglets button,#navModesV17 button,#tlOutilsV17 button,.tlBloc');
+ if(!cible)return;
+ if(cible.classList.contains('prevV17')||
+    cible.classList.contains('nextV17'))return;
+ const libelle=cible.title||cible.getAttribute('aria-label')||'';
+ if(libelle==='Retour'||libelle==='Refaire')return;
+ const editionAvant=ED,playheadAvant=ED.playhead||0;
+ setTimeout(()=>{
+  if(doitRestaurerPlayheadV18(playheadAvant,ED.playhead||0,
+      !!ED.playing,ED===editionAvant))
+   allerTemps(clamp(playheadAvant,0,Math.max(0,dureeMontage())));
+ },0)},true);
+
+/* [V18-6] PC : les catégories restent visibles même clip sélectionné,
+   les outils du clip vivent dans leur rangée de grille dédiée. */
+const afficherOutilsClipOrigV18=afficherOutilsClip;
+afficherOutilsClip=function(){
+ afficherOutilsClipOrigV18();
+ if(!estTelV17())edOnglets.style.display='';
+ alignerEntetesV18()};
+
+majBoutonCalquesV18();
+window.__toileV18={pisteCalqueV18,trierCalquesV18,
+ pistesApresDragCalquesV18,calquesMasquesPourV18,
+ doitRestaurerPlayheadV18,texteBadgePerfV18,
+ synchroniserOrdreCalquesV18,majBoutonCalquesV18,alignerEntetesV18};
 })();
 </script>
 </body>
