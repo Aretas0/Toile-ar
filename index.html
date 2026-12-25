@@ -12223,9 +12223,10 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       const obj = e.entiteAncre.object3D;
       const grp = e.groupe.object3D;
       if (!obj || !grp || !obj.visible) continue;
-      obj.updateMatrixWorld();
+      obj.updateMatrixWorld(true);
       const pos = _pos, quat = _quat, ech = _ech;
       obj.matrixWorld.decompose(pos, quat, ech);
+      if (!(ech.x > 0)) continue;
       if (!e.init) {
         e.pos = pos.clone(); e.quat = quat.clone(); e.echelle = ech.clone();
         e.vel = new THREE.Vector3(); e.aberrantes = 0;
