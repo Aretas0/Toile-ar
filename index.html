@@ -12054,7 +12054,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=34';
+  const V = '?v=35';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12079,7 +12079,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v34 : démarrage…';
+  bandeau.textContent = 'AR v35 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12293,15 +12293,45 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     (sys && sys.controller && sys.controller.markerDimensions) || null;
   const configurer = sys => sys.setup({
     imageTargetSrc: CIBLES, maxTrack: 2,
-    filterMinCF: 0.0001, filterBeta: 10,
-    warmupTolerance: 4, missTolerance: 18,
+    /* [V35-TRACKING] Vidéo Maharo : le plan décroche latéralement en
+       mouvement (retard de pose), pas seulement tremblement au repos.
+       One Euro : minCF bas = calme au repos, beta haut = suit vite.
+       0,0001/10 retardait trop ; 0,0005/100 vise l'équilibre Artivive.
+       missTolerance 18 gardait une vieille pose figée trop longtemps
+       quand la détection décroche : 8 réagit sans clignoter. */
+    filterMinCF: 0.0005, filterBeta: 100,
+    warmupTolerance: 3, missTolerance: 8,
     showStats: false, uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes'
   });
 
+  /* [V35-TRACKING] MindAR est pensé pour ~640x480 : à 1920x1080 les
+     mises à jour de pose chutent et le plan traîne derrière le tableau.
+     Au redémarrage propre, on force UNE demande caméra 960x540 (assez
+     de détail pour détecter, beaucoup plus de poses/seconde), en
+     contournant le wrapper qualité de l'origine via gum direct. */
+  let forcerCameraTracking = false;
+  try {
+    const gumActuel = navigator.mediaDevices.getUserMedia.bind(
+      navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = c => {
+      if (forcerCameraTracking && c && c.video) {
+        forcerCameraTracking = false;
+        const demande = { audio: c.audio || false, video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 960 }, height: { ideal: 540 },
+          frameRate: { ideal: 30, max: 30 } } };
+        return (typeof gum === 'function') ? gum(demande) : gumActuel(demande);
+      }
+      return gumActuel(c);
+    };
+  } catch (e) {}
+
   let redemarre = false;
-  /* Qualité caméra max utile au tracking : résolution haute, 30 i/s,
-     focus/exposition continus si Safari les accepte. Échec = silencieux,
-     la caméra MindAR par défaut reste. */
+  /* [V35-TRACKING] Ne pas re-demander 1920x1080 après démarrage :
+     ça écrase le flux léger 960x540 et peut désaligner le contrôleur.
+     Focus/exposition continus seulement, si Safari les accepte.
+     Rendu plafonné à 1,25x : A-Frame plein écran à haute densité
+     affame le tracker sur iPhone. */
   const optimiserCamera = () => {
     try {
       const sys = systeme();
@@ -12310,16 +12340,16 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       const piste = stream && stream.getVideoTracks &&
         stream.getVideoTracks()[0];
       if (piste && piste.applyConstraints) {
-        piste.applyConstraints({ width: { ideal: 1920 },
-          height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 },
-          facingMode: 'environment',
+        piste.applyConstraints({
           advanced: [{ focusMode: 'continuous' },
             { exposureMode: 'continuous' }, { whiteBalanceMode: 'continuous' }]
         }).catch(() => {});
       }
       const rendu = sceneEl.renderer;
       if (rendu && rendu.setPixelRatio) {
-        rendu.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+        rendu.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+        if (rendu.setSize) rendu.setSize(window.innerWidth,
+          window.innerHeight, false);
       }
     } catch (e) {}
   };
@@ -12342,13 +12372,15 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v34 : redémarrage 2 tableaux…');
+    dire('AR v35 : redémarrage 2 tableaux…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
     setTimeout(() => {
+      forcerCameraTracking = true;
+      setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v34 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v35 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12369,11 +12401,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v34 : 2 tableaux prêts — vise un tableau', 6000);
+      dire('AR v35 : 2 tableaux prêts — vise un tableau', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v34 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v35 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12392,7 +12424,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v34 : 2 tableaux prêts — vise un tableau', 6000);
+        dire('AR v35 : 2 tableaux prêts — vise un tableau', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12404,7 +12436,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v34 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v35 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -12648,14 +12680,14 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 </script>
 
 <script>
-/* [SECTION-ARTIVIVE] [V34] Vraiment comme Artivive, depuis l'index modifié
-   par Maharo : sa correction est conservée (second lissage désactivé,
-   filterBeta 10, overlays MindAR retirés au redémarrage). La vidéo est
-   posée DIRECTEMENT sous l'ancre du tableau fleurs, sans groupe de
-   stabilisation entre les deux : c'est ce groupe qui pouvait rendre
-   l'AR invisible. QR -> app web, PWA plein écran forme application. */
+/* [SECTION-ARTIVIVE] [V35] Interface caméra propre : plus aucun bouton
+   au milieu (Mode/Son/QR/Plein écran), import vidéo supprimé
+   complètement. Un seul menu discret ⋯ en haut à gauche, fermé par
+   défaut. Plein écran tenté dès l'ouverture, sinon au premier tap.
+   Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
+   c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=34';
+  const V='?v=35';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
@@ -12665,7 +12697,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   ajouter('meta',{name:'apple-mobile-web-app-capable',content:'yes'});
   ajouter('meta',{name:'mobile-web-app-capable',content:'yes'});
   ajouter('meta',{name:'apple-mobile-web-app-status-bar-style',content:'black-translucent'});
-  ajouter('meta',{name:'apple-mobile-web-app-title',content:'Toile AR'});
+  ajouter('meta',{name:'apple-mobile-web-app-title',content:'MAHA'});
   ajouter('meta',{name:'theme-color',content:'#3a3540'});
 
   const scene=document.querySelector('a-scene');
@@ -12675,7 +12707,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 
   /* Vidéo Artivive : élément réel, muet + playsinline pour Safari. */
   const video=document.createElement('video');
-  video.id='videoArtiviveV34';video.src='./animation-fleurs.mp4'+V;
+  video.id='videoArtiviveV35';video.src='./animation-fleurs.mp4'+V;
   video.loop=true;video.muted=true;video.playsInline=true;
   video.setAttribute('playsinline','');video.setAttribute('webkit-playsinline','');
   video.preload='auto';video.crossOrigin='anonymous';
@@ -12684,9 +12716,9 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 
   /* Plan vidéo directement sous l'ancre, taille exacte du tableau. */
   const plan=document.createElement('a-plane');
-  plan.id='planArtiviveV34';
+  plan.id='planArtiviveV35';
   plan.setAttribute('width','1');plan.setAttribute('height','0.527142857');
-  plan.setAttribute('position','0 0 0.012');
+  plan.setAttribute('position','0 0 0.0015'); /* [V35] quasi à fleur de toile : moins de décalage en angle */
   plan.setAttribute('material','shader: flat; side: double; transparent: false');
   ancre.appendChild(plan);
 
@@ -12695,7 +12727,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if(texture||typeof THREE==='undefined'||!plan.object3D)return;
     texture=new THREE.VideoTexture(video);
     texture.colorSpace=THREE.SRGBColorSpace||texture.colorSpace;
-    texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;texture.generateMipmaps=false;if(texture.anisotropy!==undefined)texture.anisotropy=8;video.playbackRate=1;
+    texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;texture.generateMipmaps=false;if(texture.anisotropy!==undefined)texture.anisotropy=4;video.playbackRate=1;
     const mesh=plan.getObject3D('mesh');
     if(mesh){mesh.material=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide});
       mesh.renderOrder=10;mesh.frustumCulled=false;}
@@ -12719,63 +12751,118 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     ancre.object3D.visible=true;majMode();});
   ancre.addEventListener('targetLost',()=>{vu=false;video.pause();});
 
-  /* Barre Artivive visible, chaque touche agit. */
-  const barre=document.createElement('div');
-  barre.style.cssText='position:fixed;left:50%;transform:translateX(-50%);'+
-    'bottom:calc(118px + env(safe-area-inset-bottom));z-index:9998;display:flex;'+
-    'gap:6px;flex-wrap:wrap;justify-content:center;max-width:96vw;pointer-events:auto';
+  /* [V35] Menu discret unique, fermé par défaut : rien au milieu. */
+  const dire33=t=>{const b=document.getElementById('arEtatV31');
+    if(b){b.textContent=t;b.style.display='';
+      setTimeout(()=>{if(b.textContent===t)b.style.display='none';},4000);}};
+  const btnMenu=document.createElement('button');
+  btnMenu.type='button';btnMenu.textContent='⋯';
+  btnMenu.setAttribute('aria-label','Options AR');
+  btnMenu.style.cssText='position:fixed;left:12px;'+
+    'top:calc(12px + env(safe-area-inset-top));z-index:10001;width:40px;'+
+    'height:40px;padding:0;border-radius:50%;background:#3a3540b8;'+
+    'color:#fff;border:1px solid #ffffff33;font:700 20px sans-serif;'+
+    'line-height:1;pointer-events:auto';
+  const menu=document.createElement('div');
+  menu.style.cssText='position:fixed;left:12px;'+
+    'top:calc(60px + env(safe-area-inset-top));z-index:10001;width:224px;'+
+    'display:none;flex-direction:column;gap:4px;padding:8px;'+
+    'background:#241f2bf2;border:1px solid #ffffff2e;border-radius:18px;'+
+    'box-shadow:0 12px 34px #0008;pointer-events:auto';
   const mk=(texte)=>{const b=document.createElement('button');b.type='button';
-    b.textContent=texte;b.style.cssText='background:#3a3540e6;color:#fff;'+
-    'border:1px solid #ffd60a88;border-radius:999px;padding:8px 12px;'+
-    'font:600 12px sans-serif';barre.appendChild(b);return b;};
+    b.textContent=texte;b.style.cssText='background:#ffffff12;color:#fff;'+
+    'border:0;border-radius:12px;padding:11px 12px;text-align:left;'+
+    'font:600 13px sans-serif';menu.appendChild(b);return b;};
   const btnMode=mk('Mode Calques');
   const btnSon=mk('Son coupé');
-  const btnVideo=mk('Ma vidéo');
-  const btnQR=mk('QR');
+  const btnQR=mk('Afficher le QR');
   const btnPlein=mk('Plein écran');
-  document.body.appendChild(barre);
-  const dire33=t=>{const b=document.getElementById('arEtatV31');
-    if(b){b.textContent=t;b.style.display='';}};
-  btnMode.onclick=()=>{mode=(mode==='video')?'calques':'video';majMode();};
+  document.body.appendChild(btnMenu);
+  document.body.appendChild(menu);
+  const fermerMenu=()=>{menu.style.display='none';};
+  btnMenu.onclick=e=>{e.stopPropagation();
+    menu.style.display=(menu.style.display==='flex')?'none':'flex';};
+  document.addEventListener('pointerdown',e=>{
+    if(menu.style.display==='flex'&&!menu.contains(e.target)&&
+      e.target!==btnMenu)fermerMenu();
+  },true);
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape')fermerMenu();
+  });
+  /* Menu seulement sur l'interface caméra, pas galerie/éditeur/réglages. */
+  setInterval(()=>{
+    const bloque=['galerie','plein','edit','menu','son'].some(id=>{
+      const e=document.getElementById(id);return e&&!e.hidden;});
+    btnMenu.style.display=bloque?'none':'';
+    if(bloque)fermerMenu();
+  },400);
+  btnMode.onclick=()=>{mode=(mode==='video')?'calques':'video';
+    majMode();fermerMenu();};
   btnSon.onclick=()=>{son=!son;video.muted=!son;
     btnSon.textContent=son?'Son activé':'Son coupé';
-    if(son&&vu)video.play().catch(()=>{});};
-  const choix=document.createElement('input');
-  choix.type='file';choix.accept='video/*';choix.style.display='none';
-  document.body.appendChild(choix);
-  btnVideo.onclick=()=>choix.click();
-  choix.onchange=()=>{const f=choix.files&&choix.files[0];if(!f)return;
-    video.src=URL.createObjectURL(f);videoOk=true;mode='video';
-    texture=null;video.load();majMode();
-    dire33('Ta vidéo est posée sur le tableau fleurs');};
-  btnPlein.onclick=()=>{const el=document.documentElement;
-    if(el.requestFullscreen)el.requestFullscreen().catch(()=>dire33(
-      'iPhone : Partager → Sur l’écran d’accueil pour le plein écran app'));
-    else dire33('iPhone : Partager → Sur l’écran d’accueil pour le plein écran app');};
+    if(son&&vu)video.play().catch(()=>{});
+    fermerMenu();};
 
   /* QR plein écran à montrer : scanner ouvre l'app web. */
   const qr=document.createElement('div');
-  qr.style.cssText='position:fixed;inset:0;z-index:10000;background:#241f2b;'+
+  qr.style.cssText='position:fixed;inset:0;z-index:10002;background:#241f2b;'+
     'display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px';
-  qr.innerHTML='<img src="./qr-toile-ar.png'+V+'" alt="QR Toile AR" '+
+  qr.innerHTML='<img src="./qr-toile-ar.png'+V+'" alt="QR MAHA" '+
     'style="width:min(78vw,340px);background:#fff;padding:14px;border-radius:18px">'+
     '<div style="color:#fff;font:600 15px sans-serif;text-align:center">'+
     'Scanne pour ouvrir la toile en AR<br><span style="opacity:.65;font-size:12px">'+
     'Touche pour fermer</span></div>';
   qr.onclick=()=>{qr.style.display='none';};
   document.body.appendChild(qr);
-  btnQR.onclick=()=>{qr.style.display='flex';};
+  btnQR.onclick=()=>{fermerMenu();qr.style.display='flex';};
 
-  /* Installation PWA Android si proposée. */
+  /* [V35] Plein écran direct : tenté à l'ouverture, sinon premier tap.
+     iOS Safari iPhone n'expose pas requestFullscreen pour une page :
+     aucun code ne peut forcer le vrai plein écran depuis un QR, et
+     l'app installée écran d'accueil reste le seul mode sans barre.
+     On ne demande plus Partager/accueil dans l'interface. */
+  const dejaPleinEcran=()=>!!(document.fullscreenElement||
+    document.webkitFullscreenElement||
+    (window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||
+    navigator.standalone);
+  const apiPleinEcran=()=>{const el=document.documentElement;
+    return el.requestFullscreen||el.webkitRequestFullscreen||null;};
+  let pleinTente=false;
+  const tenterPleinEcran=()=>{
+    if(dejaPleinEcran())return Promise.resolve(true);
+    const fn=apiPleinEcran();
+    if(!fn)return Promise.resolve(false);
+    try{const r=fn.call(document.documentElement);
+      return Promise.resolve(r).then(()=>true).catch(()=>false);
+    }catch(e){return Promise.resolve(false);}
+  };
   let invite=null;
   window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();invite=e;
     btnPlein.textContent='Installer l’app';});
-  const pleinOrig=btnPlein.onclick;
-  btnPlein.onclick=()=>{if(invite){invite.prompt();invite=null;
-    btnPlein.textContent='Plein écran';}else pleinOrig();};
+  btnPlein.onclick=()=>{fermerMenu();
+    if(invite){invite.prompt();invite=null;
+      btnPlein.textContent='Plein écran';return;}
+    if(dejaPleinEcran()){dire33('Déjà en plein écran');return;}
+    tenterPleinEcran().then(ok=>{if(!ok)dire33(
+      'Safari iPhone bloque le plein écran direct depuis un QR');});};
+  if(!dejaPleinEcran()&&apiPleinEcran()){
+    const indice=document.createElement('div');
+    indice.textContent='Touche l’écran pour le plein écran';
+    indice.style.cssText='position:fixed;left:50%;transform:translateX(-50%);'+
+      'top:calc(112px + env(safe-area-inset-top));z-index:9997;'+
+      'background:#3a3540b8;color:#fff;border-radius:999px;padding:6px 11px;'+
+      'font:600 11px sans-serif;pointer-events:none;white-space:nowrap';
+    document.body.appendChild(indice);
+    const premierGeste=()=>{if(pleinTente)return;pleinTente=true;
+      indice.remove();tenterPleinEcran();};
+    window.addEventListener('pointerup',premierGeste,{once:true,capture:true});
+    window.addEventListener('keydown',premierGeste,{once:true,capture:true});
+    setTimeout(()=>indice.remove(),6000);
+    tenterPleinEcran();
+  }
 
   majMode();
-  window.__toileV34={mode:()=>mode,video:()=>videoOk,vu:()=>vu};
+  window.__toileV35={mode:()=>mode,video:()=>videoOk,vu:()=>vu,pleinEcran:dejaPleinEcran};
 })();
 </script>
 </body>
