@@ -12050,11 +12050,21 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    d'échelle très légère. Parallaxe franche en angle/distance comme
    l'aperçu, tracking stable V29 inchangé. Cache-bust ?v=30.
    V31 — détourages régénérés à l'identique, contours nets et
-   présentables (1896x1000), mêmes noms PNG, cache-bust ?v=31. */
+   présentables (1896x1000), mêmes noms PNG, cache-bust ?v=31.
+   V37 — qualité + tracking rapide : aperçu caméra 1920x1080 net,
+   piste clonée réduite 854x480 pour MindAR (downscale interne),
+   90 i/s visés des deux côtés. Cache-bust ?v=37.
+   V38 — AR figé à l'écran quand on retourne la caméra / tableau
+   absent : targetLost ne part pas toujours quand le flux s'arrête
+   (flip avant/arrière), l'ancre restait visible avec sa dernière
+   pose. V38 cache explicitement l'AR à targetLost, au flip et si
+   le flux vidéo se fige, puis relance tracking + calculs sur le
+   nouveau flux (dual 1080 aperçu / 854 tracking, bonne face).
+   Cache-bust ?v=38. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=35';
+  const V = '?v=38';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12079,7 +12089,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v35 : démarrage…';
+  bandeau.textContent = 'AR v38 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12166,6 +12176,69 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     while (entite0.firstChild) groupeOrigine.appendChild(entite0.firstChild);
     entite0.appendChild(groupeOrigine);
   }
+
+  /* [V38] Visibilité AR pilotée explicitement. MindAR pose
+     object3D.visible sur targetFound/Lost, mais quand le flux
+     s'arrête (flip caméra avant/arrière, stop/start), targetLost
+     peut ne jamais partir : l'ancre garde sa dernière pose et
+     l'AR reste figée à l'écran alors qu'il n'y a plus de tableau.
+     On tient donc notre propre état vu/perdu par ancre et on
+     force visible=false dès qu'on sait que le tableau est absent
+     ou que le flux ne calcule plus. */
+  const ancresV38 = [entite, entite0].filter(Boolean);
+  const vuV38 = new Map(ancresV38.map(a => [a, false]));
+  let flipsV38 = 0, fluxFigeV38 = false;
+  /* [V38-TESTABLE] décision pure de masquage. */
+  function doitCacherARV38(e) {
+    return !!(e.perdu || e.flip || e.fluxFige || e.redemarrage);
+  }
+  function poserVisibleV38(ancre, visible) {
+    try { ancre.setAttribute('visible', visible ? 'true' : 'false'); } catch (e) {}
+    if (ancre.object3D) ancre.object3D.visible = visible;
+  }
+  function cacherAncreV38(ancre, raison) {
+    vuV38.set(ancre, false);
+    poserVisibleV38(ancre, false);
+    /* Le plan vidéo Artivive et les calques vivent sous l'ancre
+       fleurs : les cacher aussi, au cas où un rendu les garde. */
+    if (ancre === entite) {
+      for (const id of ['planArtiviveV35', 'groupeStableFleursV31']) {
+        const el = document.getElementById(id);
+        if (el) {
+          try { el.setAttribute('visible', 'false'); } catch (e) {}
+          if (el.object3D) el.object3D.visible = false;
+        }
+      }
+    }
+    window.dispatchEvent(new CustomEvent('toile-ar-cache-v38',
+      { detail: { raison: raison || 'perdu',
+        fleurs: ancre === entite } }));
+  }
+  function cacherToutARV38(raison) {
+    for (const a of ancresV38) cacherAncreV38(a, raison);
+  }
+  for (const ancre of ancresV38) {
+    ancre.addEventListener('targetFound', () => {
+      vuV38.set(ancre, true);
+      if (!fluxFigeV38) poserVisibleV38(ancre, true);
+    });
+    ancre.addEventListener('targetLost', () => {
+      if (doitCacherARV38({ perdu: true })) cacherAncreV38(ancre, 'perdu');
+    });
+  }
+  /* Flip avant/arrière (bouton tourner de l'origine) : cacher tout
+     de suite, avant même que l'ancien flux s'arrête, et armer la
+     relance tracking sur le nouveau flux (voir getUserMedia). */
+  document.addEventListener('click', e => {
+    const b = e.target.closest &&
+      e.target.closest('button[aria-label="tourner"]');
+    if (!b) return;
+    flipsV38++;
+    if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
+    pretAffiche = false;
+    if (apercuHDV37) apercuHDV37.style.display = 'none';
+    dire('AR v38 : caméra retournée — relance du tracking…', 4000);
+  }, true);
 
 
   /* [V31] Lissage de pose adaptatif anti-jitter, sans retard en mouvement.
@@ -12310,17 +12383,106 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
      de détail pour détecter, beaucoup plus de poses/seconde), en
      contournant le wrapper qualité de l'origine via gum direct. */
   let forcerCameraTracking = false;
+  /* [V37-QUALITE] Aperçu net + tracking rapide, sans deux caméras :
+     UN flux caméra demandé en 1920x1080 à 90 i/s visés pour
+     l'aperçu affiché, et une piste CLONÉE du même flux réduite en
+     854x480 à 90 i/s visés donnée à MindAR. Le downscale est donc
+     interne au tracking : MindAR calcule sur 854x480 (poses/s
+     élevées, peu de retard), l'œil voit le 1080p. Même source,
+     même cadrage 16:9, object-fit cover identique des deux côtés.
+     Safari/iPhone plafonne souvent la caméra web à 60 i/s : 90 est
+     demandé, le réel dépend du téléphone. Replis honnêtes, jamais
+     d'écran noir : clone impossible = flux 1080p partagé aperçu +
+     tracking ; demande 1080p refusée = flux 854x480 unique (v36). */
+  let apercuHDV37 = null, pisteApercuV37 = null, modeCameraV37 = 'init';
+  const reglagesPisteV37 = piste => {
+    try { return (piste && piste.getSettings) ? piste.getSettings() : {}; }
+    catch (e) { return {}; }
+  };
+  const assurerApercuHDV37 = flux => {
+    try {
+      if (!apercuHDV37) {
+        apercuHDV37 = document.createElement('video');
+        apercuHDV37.id = 'apercuHDV37';
+        apercuHDV37.muted = true;
+        apercuHDV37.autoplay = true;
+        apercuHDV37.playsInline = true;
+        apercuHDV37.setAttribute('playsinline', '');
+        apercuHDV37.style.cssText = 'position:fixed;inset:0;' +
+          'width:100vw;height:100vh;height:100dvh;object-fit:cover;' +
+          'z-index:0;background:transparent;pointer-events:none';
+      }
+      /* Avant la vidéo MindAR dans le DOM : l'origine (photo, zoom)
+         lit body>video, elle doit tomber sur l'aperçu 1080p net. */
+      const videoMindar = document.querySelector(
+        'body>video:not(#apercuHDV37)');
+      if (videoMindar && apercuHDV37.nextSibling !== videoMindar) {
+        document.body.insertBefore(apercuHDV37, videoMindar);
+      } else if (!apercuHDV37.isConnected) {
+        document.body.prepend(apercuHDV37);
+      }
+      apercuHDV37.style.display = '';
+      if (apercuHDV37.srcObject !== flux) apercuHDV37.srcObject = flux;
+      const lecture = apercuHDV37.play && apercuHDV37.play();
+      if (lecture && lecture.catch) lecture.catch(() => {});
+    } catch (e) {}
+  };
   try {
     const gumActuel = navigator.mediaDevices.getUserMedia.bind(
       navigator.mediaDevices);
+    const gumDirect = demande =>
+      (typeof gum === 'function') ? gum(demande) : gumActuel(demande);
     navigator.mediaDevices.getUserMedia = c => {
+      /* [V38] Toute nouvelle demande caméra après le démarrage =
+         flip avant/arrière ou changement qualité/fps : l'origine
+         fait stop/start, targetLost peut ne pas partir et l'AR
+         resterait figée. On cache tout et on relance les calculs
+         en dual 1080/854 sur le NOUVEAU flux, bonne face comprise. */
+      if (c && c.video && redemarre && !forcerCameraTracking) {
+        cacherToutARV38('flip');
+        pretAffiche = false;
+        if (apercuHDV37) apercuHDV37.style.display = 'none';
+        forcerCameraTracking = true;
+      }
       if (forcerCameraTracking && c && c.video) {
         forcerCameraTracking = false;
-        const demande = { audio: c.audio || false, video: {
-          facingMode: { ideal: 'environment' },
-          width: { ideal: 960 }, height: { ideal: 540 },
-          frameRate: { ideal: 30, max: 30 } } };
-        return (typeof gum === 'function') ? gum(demande) : gumActuel(demande);
+        const faceV38 = (typeof S !== 'undefined' && S && S.face) ||
+          'environment';
+        const base = { facingMode: { ideal: faceV38 },
+          frameRate: { ideal: 90, max: 90 } };
+        const demandeHD = { audio: c.audio || false, video: {
+          ...base, width: { ideal: 1920 }, height: { ideal: 1080 } } };
+        const demandeTracking = { audio: c.audio || false, video: {
+          ...base, width: { ideal: 854 }, height: { ideal: 480 } } };
+        return gumDirect(demandeHD).then(async fluxHD => {
+          const pisteHD = fluxHD.getVideoTracks()[0];
+          if (pisteApercuV37 && pisteApercuV37 !== pisteHD) {
+            try { pisteApercuV37.stop(); } catch (e) {}
+          }
+          pisteApercuV37 = pisteHD || null;
+          assurerApercuHDV37(fluxHD);
+          try {
+            if (!pisteHD || !pisteHD.clone) throw new Error('clone');
+            const pisteTracking = pisteHD.clone();
+            await pisteTracking.applyConstraints({
+              width: { ideal: 854 }, height: { ideal: 480 },
+              frameRate: { ideal: 90, max: 90 } });
+            const rHD = reglagesPisteV37(pisteHD);
+            const rTr = reglagesPisteV37(pisteTracking);
+            modeCameraV37 = (rHD.width >= 1280 && rTr.width <= 960)
+              ? 'dual-1080-apercu-854-tracking'
+              : 'dual-reduit-par-safari';
+            return new MediaStream([pisteTracking]);
+          } catch (e) {
+            /* Pas de clone utilisable : aperçu et tracking partagent
+               le 1080p. Qualité gardée, tracking plus lourd. */
+            modeCameraV37 = 'partage-1080';
+            return fluxHD;
+          }
+        }).catch(() => {
+          modeCameraV37 = 'repli-854';
+          return gumDirect(demandeTracking);
+        });
       }
       return gumActuel(c);
     };
@@ -12345,8 +12507,18 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
             { exposureMode: 'continuous' }, { whiteBalanceMode: 'continuous' }]
         }).catch(() => {});
       }
+      /* [V37-QUALITE] Vidéo tracking 854 derrière l'aperçu 1080p,
+         seulement quand l'aperçu joue vraiment en HD : sinon la
+         vidéo MindAR reste visible (jamais d'écran noir). */
+      if (video && apercuHDV37 && apercuHDV37.videoWidth >= 1280 &&
+          !apercuHDV37.paused) {
+        video.style.setProperty('z-index', '-1', 'important');
+      }
       const rendu = sceneEl.renderer;
       if (rendu && rendu.setPixelRatio) {
+        /* [V37-QUALITE] 1,25x : calques plus nets qu'à 1x (v36),
+           sans affamer le tracker comme la pleine densité retina.
+           L'aperçu caméra, lui, est en 1080p natif, non concerné. */
         rendu.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
         if (rendu.setSize) rendu.setSize(window.innerWidth,
           window.innerHeight, false);
@@ -12372,7 +12544,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v35 : redémarrage 2 tableaux…');
+    dire('AR v38 : redémarrage 2 tableaux…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12380,7 +12552,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v35 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v38 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12395,17 +12567,21 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 
   sceneEl.addEventListener('arReady', () => {
     pretRecu = true;
+    /* [V38] Nouveau flux prêt : rien à l'écran tant qu'un tableau
+       n'est pas redétecté (targetFound réaffichera). */
+    fluxFigeV38 = false;
+    cacherToutARV38('redemarrage');
     optimiserCamera();
     const sys = systeme();
     reparerAncres(sys);
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v35 : 2 tableaux prêts — vise un tableau', 6000);
+      dire('AR v38 : 2 tableaux prêts — vise un tableau', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v35 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v38 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12424,7 +12600,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v35 : 2 tableaux prêts — vise un tableau', 6000);
+        dire('AR v38 : 2 tableaux prêts — vise un tableau', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12436,11 +12612,85 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v35 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v38 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
 
+  /* [V37-QUALITE] Compteur honnête : poses MindAR réellement
+     reçues/s (changements de matrice ancre), mesuré en continu,
+     plus les réglages réels aperçu/tracking pour vérifier sur
+     l'iPhone que le dual 1080/854 tient. */
+  let posesV37 = 0, posesParSecondeV37 = 0, derniereMatriceV37 = '';
+  const debutCompteurV37 = performance.now();
+  const compterPosesV37 = () => {
+    requestAnimationFrame(compterPosesV37);
+    const a = document.querySelector('[mindar-image-target]');
+    const o = a && a.object3D;
+    if (!o || !o.visible) return;
+    const cle = o.matrixWorld.elements.map(n => n.toFixed(4)).join(',');
+    if (cle !== derniereMatriceV37) { derniereMatriceV37 = cle; posesV37++; }
+    const ecoule = (performance.now() - debutCompteurV37) / 1000;
+    if (ecoule > 0) posesParSecondeV37 = Math.round(posesV37 / ecoule);
+  };
+  requestAnimationFrame(compterPosesV37);
+  window.__toileV37 = { posesParSeconde: () => posesParSecondeV37,
+    cibleFps: 90, modeCamera: () => modeCameraV37,
+    apercu: () => reglagesPisteV37(pisteApercuV37),
+    tracking: () => {
+      const sys = systeme();
+      const flux = sys && sys.video && sys.video.srcObject;
+      return reglagesPisteV37(flux && flux.getVideoTracks &&
+        flux.getVideoTracks()[0]);
+    } };
+  window.__toileV36 = window.__toileV37;
+  /* [V38] Chien de garde flux figé : si la vidéo caméra ne avance
+     plus (flip, flux arrêté, onglet gelé) alors qu'une ancre est
+     visible, MindAR ne calcule plus et ne dira jamais targetLost :
+     on masque l'AR. Quand le flux repart et que le tableau était
+     vu, on réaffiche (MindAR peut ne pas refire targetFound). */
+  let dernierTempsVideoV38 = -1, dernierAvanceV38 = performance.now();
+  setInterval(() => {
+    try {
+      const sys = systeme();
+      const video = sys && sys.video;
+      if (!video) return;
+      const piste = video.srcObject && video.srcObject.getVideoTracks &&
+        video.srcObject.getVideoTracks()[0];
+      const fluxMort = !video.srcObject || video.paused || video.ended ||
+        video.readyState < 2 || (piste && piste.readyState === 'ended');
+      if (!fluxMort && video.currentTime !== dernierTempsVideoV38) {
+        dernierTempsVideoV38 = video.currentTime;
+        dernierAvanceV38 = performance.now();
+        if (fluxFigeV38) {
+          fluxFigeV38 = false;
+          for (const a of ancresV38) {
+            if (vuV38.get(a)) poserVisibleV38(a, true);
+          }
+          window.dispatchEvent(new CustomEvent('toile-ar-flux-reparti-v38'));
+        }
+        return;
+      }
+      const fige = fluxMort ||
+        (performance.now() - dernierAvanceV38 > 700);
+      if (fige && !fluxFigeV38 &&
+          ancresV38.some(a => a.object3D && a.object3D.visible)) {
+        fluxFigeV38 = true;
+        if (doitCacherARV38({ fluxFige: true })) {
+          for (const a of ancresV38) poserVisibleV38(a, false);
+          const plan = document.getElementById('planArtiviveV35');
+          if (plan && plan.object3D) plan.object3D.visible = false;
+          window.dispatchEvent(new CustomEvent('toile-ar-cache-v38',
+            { detail: { raison: 'flux-fige', fleurs: true } }));
+        }
+      }
+    } catch (e) {}
+  }, 300);
+  window.__toileV38 = { doitCacherARV38,
+    vu: () => ancresV38.map(a => !!vuV38.get(a)),
+    visible: () => ancresV38.map(a => !!(a.object3D && a.object3D.visible)),
+    flips: () => flipsV38, fluxFige: () => fluxFigeV38,
+    cacher: cacherToutARV38 };
   window.__toileV30 = { cibles: 2, maxTrack: 2, fichier: CIBLES, decisionV31,
     alphaLissageV31, alphaSelonDtV31, dansZoneMorteV31,
     facteurPredictionV31, estAberranteV31,
@@ -12680,14 +12930,14 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 </script>
 
 <script>
-/* [SECTION-ARTIVIVE] [V35] Interface caméra propre : plus aucun bouton
+/* [SECTION-ARTIVIVE] [V38] (base V35) Interface caméra propre : plus aucun bouton
    au milieu (Mode/Son/QR/Plein écran), import vidéo supprimé
    complètement. Un seul menu discret ⋯ en haut à gauche, fermé par
    défaut. Plein écran tenté dès l'ouverture, sinon au premier tap.
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=35';
+  const V='?v=38';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
@@ -12722,7 +12972,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   plan.setAttribute('material','shader: flat; side: double; transparent: false');
   ancre.appendChild(plan);
 
-  let texture=null, mode='video', vu=false, son=false, videoOk=true;
+  let texture=null, mode='video', vu=false, son=false, videoOk=true, fluxFige=false;
   const appliquerTexture=()=>{
     if(texture||typeof THREE==='undefined'||!plan.object3D)return;
     texture=new THREE.VideoTexture(video);
@@ -12734,22 +12984,43 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   };
   plan.addEventListener('loaded',appliquerTexture);
   const majMode=()=>{
-    const videoVisible=(mode==='video'&&videoOk);
+    /* [V38] Rien sans tableau vu : avant, le plan restait visible
+       après targetLost/flip (AR figée à l'écran). */
+    const videoVisible=(mode==='video'&&videoOk&&vu&&!fluxFige);
+    const calquesVisibles=(mode!=='video'&&vu&&!fluxFige)||(!videoOk&&vu&&!fluxFige);
     plan.setAttribute('visible',videoVisible?'true':'false');
     if(plan.object3D)plan.object3D.visible=videoVisible;
-    if(groupe){groupe.setAttribute('visible',videoVisible?'false':'true');
-      if(groupe.object3D)groupe.object3D.visible=!videoVisible;}
+    if(groupe){groupe.setAttribute('visible',calquesVisibles?'true':'false');
+      if(groupe.object3D)groupe.object3D.visible=calquesVisibles;}
     if(videoVisible&&vu){appliquerTexture();video.play().catch(()=>{});}
     else video.pause();
-    btnMode.textContent=videoVisible?'Mode Calques':'Mode Vidéo Artivive';
+    btnMode.textContent=(mode==='video'&&videoOk)?'Mode Calques':'Mode Vidéo Artivive';
   };
   video.addEventListener('error',()=>{videoOk=false;majMode();
     dire33('Vidéo Artivive manquante : animation-fleurs.mp4 — calques affichés');});
   video.addEventListener('canplay',()=>{videoOk=true;appliquerTexture();majMode();});
 
-  ancre.addEventListener('targetFound',()=>{vu=true;
+  ancre.addEventListener('targetFound',()=>{vu=true;fluxFige=false;
     ancre.object3D.visible=true;majMode();});
-  ancre.addEventListener('targetLost',()=>{vu=false;video.pause();});
+  ancre.addEventListener('targetLost',()=>{vu=false;video.pause();majMode();});
+  /* [V38] Flip caméra / flux figé / redémarrage signalés par le
+     bloc AR : cacher plan + calques et mettre la vidéo en pause,
+     sans attendre un targetLost qui peut ne jamais partir. */
+  window.addEventListener('toile-ar-cache-v38',e=>{
+    if(e.detail&&e.detail.fleurs===false)return;
+    if(e.detail&&e.detail.raison==='flux-fige'){
+      /* Masquage temporaire : le tableau était vu, on garde vu
+         pour réafficher quand le flux repart. */
+      fluxFige=true;video.pause();majMode();return;
+    }
+    vu=false;fluxFige=false;video.pause();majMode();
+  });
+  window.addEventListener('toile-ar-flux-reparti-v38',()=>{
+    fluxFige=false;
+    /* Réafficher seulement si le tableau était vu avant le gel ;
+       sinon attendre targetFound (flip/redémarrage). */
+    if(vu)majMode();
+  });
 
   /* [V35] Menu discret unique, fermé par défaut : rien au milieu. */
   const dire33=t=>{const b=document.getElementById('arEtatV31');
