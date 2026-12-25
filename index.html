@@ -12008,9 +12008,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 })();
 </script>
 <script>
-/* [SECTION-AR-MULTI] [V24] Deux tableaux AR suivis en même temps.
+/* [SECTION-AR-MULTI] [V26] Deux tableaux AR suivis en même temps.
    Cible 0 : tableau d'origine (symboles/personnage/halo, inchangé).
    Cible 1 : tableau fleurs/papillons, calques détourés qui flottent.
+   V25 : fleurs/feuilles des côtés gauche et droit aussi détourées
+   (fleurs-gauche.png, fleurs-droite.png), flottement décalé.
    V24 — cause probable du « rien ne se passe » v23 : course au démarrage.
    Le composant mindar-image de l'origine ne lit sa config qu'à init()
    (pas d'update) et démarre sur renderstart avec targets.mind/maxTrack:1.
@@ -12021,16 +12023,25 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    propre après le premier démarrage : setup multi d'abord, stop, start —
    le contrôleur naît alors avec maxTrack:2 et les deux entités reçoivent
    setupMarker(). Calques en URL directe (pas d'a-assets dynamique),
-   bandeau d'état visible, cache-bust ?v=24, warmupTolerance 2. */
+   bandeau d'état visible, cache-bust ?v=25, warmupTolerance 2.
+   V26 — stabilisation (vidéo Maharo : calques décalés/doublés, jitter
+   quand la caméra bouge) : filtre One Euro MindAR resserré
+   (filterMinCF 0.00005, filterBeta 40 : plus lisse au repos, suit vite
+   en mouvement), warmupTolerance 3, missTolerance 12 (moins de
+   clignotements perdu/retrouvé), PLUS lissage de pose adaptatif maison
+   sur les deux ancres : petit écart = fort lissage anti-tremblement,
+   grand écart = suivi quasi direct sans retard. Amplitude latérale du
+   flottement réduite de moitié (le décalage latéral + parallaxe en z
+   donnait l'impression de doublon). Cache-bust ?v=26. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=24';
+  const V = '?v=26';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
-  /* [V24-TESTABLE] décision pure de démarrage (testée hors navigateur). */
-  function decisionV24(e) {
+  /* [V26-TESTABLE] décision pure de démarrage (testée hors navigateur). */
+  function decisionV26(e) {
     if (e.fichiersOk === false) return 'bloque-fichiers';
     if (!e.systeme) return 'attendre-systeme';
     if (e.redemarre) return e.cibles >= 2 ? 'pret' : 'attendre-redemarrage';
@@ -12043,14 +12054,14 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   /* Bandeau d'état : Maharo doit voir où en est l'AR, pas deviner.
      Tap = relancer proprement (geste utilisateur, aide Safari caméra). */
   const bandeau = document.createElement('button');
-  bandeau.id = 'arEtatV24';
+  bandeau.id = 'arEtatV26';
   bandeau.type = 'button';
   bandeau.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);' +
     'top:calc(64px + env(safe-area-inset-top));z-index:9999;max-width:92vw;' +
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v24 : démarrage…';
+  bandeau.textContent = 'AR v26 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12066,15 +12077,20 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   /* Entité cible 1, calques en URL directe : un <img> ajouté après coup
      dans a-assets peut ne jamais devenir une texture A-Frame. */
   const couches = [
-    ['./fleurs.png' + V, 0.055, '0 0.014 0.055', 2400, 0, false],
-    ['./papillon-1.png' + V, 0.105, '0.012 0.026 0.105', 1500, 120, true],
-    ['./papillon-2.png' + V, 0.125, '-0.010 0.030 0.125', 1700, 420, true],
-    ['./papillon-3.png' + V, 0.145, '0.010 0.024 0.145', 1600, 700, true],
-    ['./papillon-4.png' + V, 0.165, '-0.012 0.034 0.165', 1900, 250, true]
+    ['./fleurs-gauche.png' + V, 0.040, '-0.004 0.010 0.040', 2600, 200, false],
+    ['./fleurs-droite.png' + V, 0.050, '0.004 0.010 0.050', 2900, 550, false],
+    ['./fleurs.png' + V, 0.055, '0 0.011 0.055', 2400, 0, false],
+    ['./papillon-1.png' + V, 0.105, '0.006 0.020 0.105', 1500, 120, true],
+    ['./papillon-2.png' + V, 0.125, '-0.005 0.022 0.125', 1700, 420, true],
+    ['./papillon-3.png' + V, 0.145, '0.005 0.019 0.145', 1600, 700, true],
+    ['./papillon-4.png' + V, 0.165, '-0.006 0.024 0.165', 1900, 250, true]
   ];
   const entite = document.createElement('a-entity');
   entite.id = 'tableauFleursAR';
   entite.setAttribute('mindar-image-target', 'targetIndex: 1');
+  const groupeFleurs = document.createElement('a-entity');
+  groupeFleurs.id = 'groupeStableFleursV26';
+  entite.appendChild(groupeFleurs);
   for (const [src, z, vers, duree, delai, tourne] of couches) {
     const plan = document.createElement('a-plane');
     plan.setAttribute('src', src);
@@ -12092,22 +12108,97 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         'loop: true; dur: ' + (duree + 350) + '; delay: ' + delai +
         '; easing: easeInOutSine');
     }
-    entite.appendChild(plan);
+    groupeFleurs.appendChild(plan);
   }
   sceneEl.appendChild(entite);
   entite.addEventListener('targetFound', () =>
     dire('Tableau fleurs détecté', 3500));
   entite.addEventListener('targetLost', () =>
     dire('Tableau fleurs perdu — vise-le en entier', 3500));
+  let groupeOrigine = null;
   const entite0 = sceneEl.querySelector('[mindar-image-target]');
   if (entite0 && entite0 !== entite) {
     entite0.addEventListener('targetFound', () =>
       dire('Tableau d’origine détecté', 3500));
+    groupeOrigine = document.createElement('a-entity');
+    groupeOrigine.id = 'groupeStableOrigineV26';
+    while (entite0.firstChild) groupeOrigine.appendChild(entite0.firstChild);
+    entite0.appendChild(groupeOrigine);
   }
 
+
+  /* [V26] Lissage de pose adaptatif anti-jitter, sans retard en mouvement.
+     Petit écart entre pose lissée et pose brute = tremblement tracking :
+     on lisse fort. Grand écart = vrai mouvement caméra : on suit presque
+     directement. Fonctions pures testées hors navigateur. */
+  function alphaLissageV26(ecart) {
+    if (!(ecart > 0)) return 0.3;
+    return Math.min(0.92, 0.3 + ecart * 7);
+  }
+  function alphaSelonDtV26(alpha, dtMs) {
+    const pas = Math.min(4, Math.max(0.25, (dtMs || 16.7) / 16.7));
+    return 1 - Math.pow(1 - alpha, pas);
+  }
+  function dansZoneMorteV26(ecartPos, ecartAngle) {
+    return ecartPos < 0.0015 && ecartAngle < 0.002;
+  }
+
+  /* Groupe enfant lissé : MindAR pose l'entité ancre, le groupe reçoit
+     la correction locale P^-1 * S pour que le rendu soit S (lissé). */
+  const lissages = [];
+  function installerLissage(entiteAncre, groupe) {
+    if (!entiteAncre || !groupe || groupe.dataset.lissageV26) return;
+    groupe.dataset.lissageV26 = '1';
+    const etat = { entiteAncre, groupe, init: false, pos: null, quat: null,
+      echelle: null, dernier: 0 };
+    entiteAncre.addEventListener('targetFound', () => { etat.init = false; });
+    lissages.push(etat);
+  }
+  function boucleLissage(maintenant) {
+    requestAnimationFrame(boucleLissage);
+  if (entite0 && groupeOrigine) installerLissage(entite0, groupeOrigine);
+  installerLissage(entite, groupeFleurs);
+    if (typeof THREE === 'undefined') return;
+    for (const e of lissages) {
+      const obj = e.entiteAncre.object3D;
+      const grp = e.groupe.object3D;
+      if (!obj || !grp || !obj.visible) continue;
+      obj.updateMatrixWorld();
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const ech = new THREE.Vector3();
+      obj.matrixWorld.decompose(pos, quat, ech);
+      if (!e.init) {
+        e.pos = pos.clone(); e.quat = quat.clone(); e.echelle = ech.clone();
+        e.init = true; e.dernier = maintenant;
+        grp.position.set(0, 0, 0); grp.quaternion.identity();
+        grp.scale.set(1, 1, 1);
+        continue;
+      }
+      const ecartPos = e.pos.distanceTo(pos);
+      const ecartAngle = e.quat.angleTo(quat);
+      if (!dansZoneMorteV26(ecartPos, ecartAngle)) {
+        const alpha = alphaSelonDtV26(
+          alphaLissageV26(ecartPos + ecartAngle * 0.5),
+          maintenant - e.dernier);
+        e.pos.lerp(pos, alpha);
+        e.quat.slerp(quat, alpha);
+        e.echelle.lerp(ech, alpha);
+      }
+      e.dernier = maintenant;
+      /* Correction locale : rendu = pose lissée S, ancre = pose brute P. */
+      const mS = new THREE.Matrix4().compose(e.pos, e.quat, e.echelle);
+      const mLocal = new THREE.Matrix4()
+        .copy(obj.matrixWorld).invert().multiply(mS);
+      mLocal.decompose(grp.position, grp.quaternion, grp.scale);
+    }
+  }
+  requestAnimationFrame(boucleLissage);
+
   /* Pré-contrôle fichiers : message exact plutôt qu'un rien silencieux. */
-  const fichiers = ['targets-multi.mind', 'fleurs.png', 'papillon-1.png',
-    'papillon-2.png', 'papillon-3.png', 'papillon-4.png'];
+  const fichiers = ['targets-multi.mind', 'fleurs.png', 'fleurs-gauche.png',
+    'fleurs-droite.png', 'papillon-1.png', 'papillon-2.png',
+    'papillon-3.png', 'papillon-4.png'];
   let fichiersOk = null;
   Promise.all(fichiers.map(f =>
     fetch('./' + f + V, { method: 'HEAD' })
@@ -12116,7 +12207,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   )).then(manquants => {
     const m = manquants.filter(Boolean);
     fichiersOk = m.length === 0;
-    window.__toileV24FichiersManquants = m;
+    window.__toileV26FichiersManquants = m;
     if (m.length) dire('Fichier AR manquant sur GitHub : ' + m.join(', '));
   });
 
@@ -12126,8 +12217,8 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     (sys && sys.controller && sys.controller.markerDimensions) || null;
   const configurer = sys => sys.setup({
     imageTargetSrc: CIBLES, maxTrack: 2,
-    filterMinCF: 0.0001, filterBeta: 10,
-    warmupTolerance: 2, missTolerance: 10,
+    filterMinCF: 0.00005, filterBeta: 40,
+    warmupTolerance: 3, missTolerance: 12,
     showStats: false, uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes'
   });
 
@@ -12151,12 +12242,12 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v24 : redémarrage 2 tableaux…');
+    dire('AR v26 : redémarrage 2 tableaux…');
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
     setTimeout(() => {
       try { sys.start(); } catch (e) {
-        dire('AR v24 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v26 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12176,17 +12267,17 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v24 : 2 tableaux prêts — vise un tableau', 6000);
+      dire('AR v26 : 2 tableaux prêts — vise un tableau', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v24 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v26 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
     const sys = systeme();
     const dims = dimensions(sys);
-    const action = decisionV24({
+    const action = decisionV26({
       fichiersOk,
       systeme: !!sys,
       controleur: !!(sys && sys.controller),
@@ -12199,7 +12290,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v24 : 2 tableaux prêts — vise un tableau', 6000);
+        dire('AR v26 : 2 tableaux prêts — vise un tableau', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12211,12 +12302,222 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v24 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v26 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
 
-  window.__toileV24 = { cibles: 2, maxTrack: 2, fichier: CIBLES, decisionV24 };
+  window.__toileV26 = { cibles: 2, maxTrack: 2, fichier: CIBLES, decisionV26,
+    alphaLissageV26, alphaSelonDtV26, dansZoneMorteV26,
+    couches: couches.map(c => c[0]) };
+})();
+</script>
+<script>
+/* [SECTION-RETOUR] [V27] Retour d'arrière-plan : rester sur la page exacte.
+   Bug Maharo : quitter l'appli depuis l'interface photo (caméra) ou
+   l'aperçu galerie, revenir = atterrir automatiquement sur un média.
+   Causes : l'ancien handler visibilitychange (v3) rouvre l'édition en
+   cours au retour visible (voir + ouvrirEditeur) quelle que soit la page
+   quittée, et le handler d'origine cache #plein en arrière-plan puis
+   rappelle galerie() au retour si #galerie est visible dessous.
+   V27 : page exacte capturée en phase capture sur window, AVANT ces
+   handlers ; restauration de cette page au retour (caméra / galerie /
+   aperçu média / éditeur) ; garde courte qui bloque les voir() et
+   ouvrirEditeur(etatRestaure) automatiques quand la page quittée
+   n'était ni l'aperçu média ni l'éditeur. Un tap de Maharo lève la
+   garde immédiatement, Modifier / import projet restent manuels. */
+(() => {
+  const CLE = 'toile-page-v27';
+  const $id = id => document.getElementById(id);
+
+  /* [V27-TESTABLE] logique pure */
+  function pageExacteV27(v) {
+    if (v.edit) return 'edit';
+    if (v.plein) return 'plein';
+    if (v.galerie) return 'galerie';
+    return 'camera';
+  }
+  function doitBloquerVoirV27(e) {
+    return !!(e.garde && !e.interne && !e.tapDepuisRetour &&
+      (e.page === 'camera' || e.page === 'galerie'));
+  }
+  function doitBloquerEditeurV27(e) {
+    return !!(e.etatRestaure && e.page !== 'edit' && !e.manuel);
+  }
+
+  let pageSauvee = null;
+  try { pageSauvee = JSON.parse(localStorage.getItem(CLE) || 'null'); }
+  catch (e) {}
+  let gardeJusqua = 0, tapDepuisRetour = false, interne = false;
+  let manuelJusqua = 0;
+
+  function pageVisible() {
+    const ed = $id('editeur'), pl = $id('plein'), ga = $id('galerie');
+    return pageExacteV27({
+      edit: !!(ed && !ed.hidden),
+      plein: !!(pl && !pl.hidden),
+      galerie: !!(ga && !ga.hidden)
+    });
+  }
+  function sauver(page) {
+    const idx = (typeof i === 'number') ? i : 0;
+    const prise = (typeof prises !== 'undefined' && prises[idx]) || null;
+    const grille = $id('grid');
+    pageSauvee = {
+      page: page || pageVisible(), i: idx,
+      idMedia: prise ? (prise.idMedia || null) : null,
+      galerieScroll: grille ? grille.scrollTop : 0,
+      t: Date.now()
+    };
+    try { localStorage.setItem(CLE, JSON.stringify(pageSauvee)); } catch (e) {}
+    /* aligner la clé v21 pour que ses gardes voient la même page */
+    try {
+      localStorage.setItem('toile-page-v21', JSON.stringify({
+        page: pageSauvee.page, i: pageSauvee.i, sig: null,
+        galerieScroll: pageSauvee.galerieScroll, t: pageSauvee.t
+      }));
+    } catch (e) {}
+    return pageSauvee;
+  }
+  function indexSauve() {
+    if (pageSauvee && pageSauvee.idMedia &&
+        typeof prises !== 'undefined') {
+      const n = prises.findIndex(p => p && p.idMedia === pageSauvee.idMedia);
+      if (n >= 0) return n;
+    }
+    const max = (typeof prises !== 'undefined')
+      ? Math.max(0, prises.length - 1) : 0;
+    return Math.max(0, Math.min(max, (pageSauvee && pageSauvee.i) || 0));
+  }
+  function appliquerPage() {
+    if (!pageSauvee) return;
+    interne = true;
+    try {
+      if (pageSauvee.page === 'camera') {
+        if (typeof fermerGalerie === 'function') fermerGalerie();
+      } else if (pageSauvee.page === 'galerie') {
+        if (typeof galerie === 'function') galerie();
+        const grille = $id('grid');
+        if (grille && pageSauvee.galerieScroll) {
+          requestAnimationFrame(() => {
+            grille.scrollTop = pageSauvee.galerieScroll;
+          });
+        }
+      } else if (pageSauvee.page === 'plein') {
+        if (typeof voir === 'function' &&
+            typeof prises !== 'undefined' && prises.length) {
+          voir(indexSauve());
+        }
+      }
+      /* 'edit' : l'éditeur est resté ouvert sous l'arrière-plan,
+         l'ancien handler le réaffiche ; ne rien imposer ici. */
+    } catch (e) {} finally { interne = false; }
+  }
+  function retourAppli() {
+    if (!pageSauvee) pageSauvee = { page: pageVisible(), i: 0 };
+    sauver(pageSauvee.page); /* ré-écrire la page exacte avant les autres */
+    tapDepuisRetour = false;
+    gardeJusqua = Date.now() + 2500;
+    appliquerPage();
+    /* les anciens handlers tournent après nous (galerie() d'origine,
+       réouverture d'édition à +150 ms) : ré-affirmer la page exacte
+       tant que Maharo n'a pas touché l'écran */
+    for (const delai of [250, 700]) {
+      setTimeout(() => {
+        if (tapDepuisRetour || Date.now() > gardeJusqua) return;
+        if (pageVisible() !== pageSauvee.page) appliquerPage();
+      }, delai);
+    }
+  }
+
+  /* Capture AVANT les handlers d'origine/v3/v21 : window en phase
+     capture reçoit visibilitychange/pagehide avant document. */
+  window.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') sauver();
+    else retourAppli();
+  }, true);
+  window.addEventListener('pagehide', () => sauver(), true);
+  window.addEventListener('pageshow', e => {
+    if (e.persisted) retourAppli();
+  }, true);
+
+  /* Suivi continu de la page exacte pendant l'usage normal :
+     jamais pendant l'arrière-plan ni pendant la garde de retour,
+     pour ne pas enregistrer une page imposée par un ancien handler. */
+  const suivre = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() < gardeJusqua) return;
+    const page = pageVisible();
+    if (!pageSauvee || pageSauvee.page !== page ||
+        pageSauvee.i !== ((typeof i === 'number') ? i : 0)) sauver(page);
+  };
+  setInterval(suivre, 400);
+  if (window.MutationObserver) {
+    const obs = new MutationObserver(suivre);
+    for (const id of ['editeur', 'plein', 'galerie']) {
+      const n = $id(id);
+      if (n) obs.observe(n, { attributes: true, attributeFilter: ['hidden'] });
+    }
+  }
+
+  /* Un vrai tap lève la garde ; Modifier / média PC / import projet
+     sont des ouvertures manuelles, jamais bloquées. */
+  window.addEventListener('pointerdown', () => {
+    tapDepuisRetour = true;
+    gardeJusqua = 0;
+  }, true);
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('button');
+    if (!b) return;
+    if (b.id === 'modif' || b.classList.contains('pcMedia') ||
+        b.textContent.trim() === 'Importer projet .toile') {
+      manuelJusqua = Date.now() + 300000;
+    }
+  }, true);
+
+  /* Gardes sur les ouvertures automatiques */
+  if (typeof voir === 'function') {
+    const voirOrigV27 = voir;
+    voir = function (n) {
+      if (doitBloquerVoirV27({
+        garde: Date.now() < gardeJusqua, interne, tapDepuisRetour,
+        page: pageSauvee && pageSauvee.page
+      })) {
+        appliquerPage();
+        return;
+      }
+      return voirOrigV27(n);
+    };
+  }
+  if (typeof ouvrirEditeur === 'function') {
+    const ouvrirOrigV27 = ouvrirEditeur;
+    ouvrirEditeur = async function (index, etatRestaure) {
+      if (doitBloquerEditeurV27({
+        etatRestaure: !!etatRestaure,
+        page: pageSauvee && pageSauvee.page,
+        manuel: Date.now() < manuelJusqua
+      })) {
+        /* édition en cours gardée pour le prochain Modifier,
+           page exacte ré-affirmée à la place du média imposé */
+        appliquerPage();
+        return;
+      }
+      return ouvrirOrigV27(index, etatRestaure);
+    };
+  }
+
+  /* Rechargement complet (Safari a jeté la page en arrière-plan) :
+     même garde au démarrage si la page quittée était caméra/galerie,
+     pour bloquer le voir() de démarrage avant tout tap. */
+  if (pageSauvee &&
+      (pageSauvee.page === 'camera' || pageSauvee.page === 'galerie')) {
+    gardeJusqua = Date.now() + 8000;
+    tapDepuisRetour = false;
+  }
+
+  window.__toileV27 = { pageExacteV27, doitBloquerVoirV27,
+    doitBloquerEditeurV27,
+    get pageSauvee() { return pageSauvee; } };
 })();
 </script>
 </body>
