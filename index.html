@@ -12054,7 +12054,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=31';
+  const V = '?v=34';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12079,7 +12079,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v31 : démarrage…';
+  bandeau.textContent = 'AR v34 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12342,13 +12342,13 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v31 : redémarrage 2 tableaux…');
+    dire('AR v34 : redémarrage 2 tableaux…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
     setTimeout(() => {
       try { sys.start(); } catch (e) {
-        dire('AR v31 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v34 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12369,11 +12369,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v31 : 2 tableaux prêts — vise un tableau', 6000);
+      dire('AR v34 : 2 tableaux prêts — vise un tableau', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v31 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v34 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12392,7 +12392,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v31 : 2 tableaux prêts — vise un tableau', 6000);
+        dire('AR v34 : 2 tableaux prêts — vise un tableau', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12404,7 +12404,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v31 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v34 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -12644,6 +12644,138 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   window.__toileV28 = { pageExacteV28, doitBloquerVoirV28,
     doitBloquerEditeurV28, doitSuivreV28,
     get pageSauvee() { return pageSauvee; } };
+})();
+</script>
+
+<script>
+/* [SECTION-ARTIVIVE] [V34] Vraiment comme Artivive, depuis l'index modifié
+   par Maharo : sa correction est conservée (second lissage désactivé,
+   filterBeta 10, overlays MindAR retirés au redémarrage). La vidéo est
+   posée DIRECTEMENT sous l'ancre du tableau fleurs, sans groupe de
+   stabilisation entre les deux : c'est ce groupe qui pouvait rendre
+   l'AR invisible. QR -> app web, PWA plein écran forme application. */
+(() => {
+  const V='?v=34';
+  const head=document.head;
+  const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
+    for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
+  if(!document.querySelector('link[rel="manifest"]'))
+    ajouter('link',{rel:'manifest',href:'./manifest.webmanifest'+V});
+  ajouter('link',{rel:'apple-touch-icon',href:'./apple-touch-icon.png'+V});
+  ajouter('meta',{name:'apple-mobile-web-app-capable',content:'yes'});
+  ajouter('meta',{name:'mobile-web-app-capable',content:'yes'});
+  ajouter('meta',{name:'apple-mobile-web-app-status-bar-style',content:'black-translucent'});
+  ajouter('meta',{name:'apple-mobile-web-app-title',content:'Toile AR'});
+  ajouter('meta',{name:'theme-color',content:'#3a3540'});
+
+  const scene=document.querySelector('a-scene');
+  const ancre=document.getElementById('tableauFleursAR');
+  const groupe=document.getElementById('groupeStableFleursV31');
+  if(!scene||!ancre)return;
+
+  /* Vidéo Artivive : élément réel, muet + playsinline pour Safari. */
+  const video=document.createElement('video');
+  video.id='videoArtiviveV34';video.src='./animation-fleurs.mp4'+V;
+  video.loop=true;video.muted=true;video.playsInline=true;
+  video.setAttribute('playsinline','');video.setAttribute('webkit-playsinline','');
+  video.preload='auto';video.crossOrigin='anonymous';
+  video.style.cssText='position:fixed;width:2px;height:2px;opacity:0;pointer-events:none;left:0;top:0';
+  document.body.appendChild(video);
+
+  /* Plan vidéo directement sous l'ancre, taille exacte du tableau. */
+  const plan=document.createElement('a-plane');
+  plan.id='planArtiviveV34';
+  plan.setAttribute('width','1');plan.setAttribute('height','0.527142857');
+  plan.setAttribute('position','0 0 0.012');
+  plan.setAttribute('material','shader: flat; side: double; transparent: false');
+  ancre.appendChild(plan);
+
+  let texture=null, mode='video', vu=false, son=false, videoOk=true;
+  const appliquerTexture=()=>{
+    if(texture||typeof THREE==='undefined'||!plan.object3D)return;
+    texture=new THREE.VideoTexture(video);
+    texture.colorSpace=THREE.SRGBColorSpace||texture.colorSpace;
+    texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;texture.generateMipmaps=false;if(texture.anisotropy!==undefined)texture.anisotropy=8;video.playbackRate=1;
+    const mesh=plan.getObject3D('mesh');
+    if(mesh){mesh.material=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide});
+      mesh.renderOrder=10;mesh.frustumCulled=false;}
+  };
+  plan.addEventListener('loaded',appliquerTexture);
+  const majMode=()=>{
+    const videoVisible=(mode==='video'&&videoOk);
+    plan.setAttribute('visible',videoVisible?'true':'false');
+    if(plan.object3D)plan.object3D.visible=videoVisible;
+    if(groupe){groupe.setAttribute('visible',videoVisible?'false':'true');
+      if(groupe.object3D)groupe.object3D.visible=!videoVisible;}
+    if(videoVisible&&vu){appliquerTexture();video.play().catch(()=>{});}
+    else video.pause();
+    btnMode.textContent=videoVisible?'Mode Calques':'Mode Vidéo Artivive';
+  };
+  video.addEventListener('error',()=>{videoOk=false;majMode();
+    dire33('Vidéo Artivive manquante : animation-fleurs.mp4 — calques affichés');});
+  video.addEventListener('canplay',()=>{videoOk=true;appliquerTexture();majMode();});
+
+  ancre.addEventListener('targetFound',()=>{vu=true;
+    ancre.object3D.visible=true;majMode();});
+  ancre.addEventListener('targetLost',()=>{vu=false;video.pause();});
+
+  /* Barre Artivive visible, chaque touche agit. */
+  const barre=document.createElement('div');
+  barre.style.cssText='position:fixed;left:50%;transform:translateX(-50%);'+
+    'bottom:calc(118px + env(safe-area-inset-bottom));z-index:9998;display:flex;'+
+    'gap:6px;flex-wrap:wrap;justify-content:center;max-width:96vw;pointer-events:auto';
+  const mk=(texte)=>{const b=document.createElement('button');b.type='button';
+    b.textContent=texte;b.style.cssText='background:#3a3540e6;color:#fff;'+
+    'border:1px solid #ffd60a88;border-radius:999px;padding:8px 12px;'+
+    'font:600 12px sans-serif';barre.appendChild(b);return b;};
+  const btnMode=mk('Mode Calques');
+  const btnSon=mk('Son coupé');
+  const btnVideo=mk('Ma vidéo');
+  const btnQR=mk('QR');
+  const btnPlein=mk('Plein écran');
+  document.body.appendChild(barre);
+  const dire33=t=>{const b=document.getElementById('arEtatV31');
+    if(b){b.textContent=t;b.style.display='';}};
+  btnMode.onclick=()=>{mode=(mode==='video')?'calques':'video';majMode();};
+  btnSon.onclick=()=>{son=!son;video.muted=!son;
+    btnSon.textContent=son?'Son activé':'Son coupé';
+    if(son&&vu)video.play().catch(()=>{});};
+  const choix=document.createElement('input');
+  choix.type='file';choix.accept='video/*';choix.style.display='none';
+  document.body.appendChild(choix);
+  btnVideo.onclick=()=>choix.click();
+  choix.onchange=()=>{const f=choix.files&&choix.files[0];if(!f)return;
+    video.src=URL.createObjectURL(f);videoOk=true;mode='video';
+    texture=null;video.load();majMode();
+    dire33('Ta vidéo est posée sur le tableau fleurs');};
+  btnPlein.onclick=()=>{const el=document.documentElement;
+    if(el.requestFullscreen)el.requestFullscreen().catch(()=>dire33(
+      'iPhone : Partager → Sur l’écran d’accueil pour le plein écran app'));
+    else dire33('iPhone : Partager → Sur l’écran d’accueil pour le plein écran app');};
+
+  /* QR plein écran à montrer : scanner ouvre l'app web. */
+  const qr=document.createElement('div');
+  qr.style.cssText='position:fixed;inset:0;z-index:10000;background:#241f2b;'+
+    'display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px';
+  qr.innerHTML='<img src="./qr-toile-ar.png'+V+'" alt="QR Toile AR" '+
+    'style="width:min(78vw,340px);background:#fff;padding:14px;border-radius:18px">'+
+    '<div style="color:#fff;font:600 15px sans-serif;text-align:center">'+
+    'Scanne pour ouvrir la toile en AR<br><span style="opacity:.65;font-size:12px">'+
+    'Touche pour fermer</span></div>';
+  qr.onclick=()=>{qr.style.display='none';};
+  document.body.appendChild(qr);
+  btnQR.onclick=()=>{qr.style.display='flex';};
+
+  /* Installation PWA Android si proposée. */
+  let invite=null;
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();invite=e;
+    btnPlein.textContent='Installer l’app';});
+  const pleinOrig=btnPlein.onclick;
+  btnPlein.onclick=()=>{if(invite){invite.prompt();invite=null;
+    btnPlein.textContent='Plein écran';}else pleinOrig();};
+
+  majMode();
+  window.__toileV34={mode:()=>mode,video:()=>videoOk,vu:()=>vu};
 })();
 </script>
 </body>
