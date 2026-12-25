@@ -12008,120 +12008,215 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 })();
 </script>
 <script>
-/* [SECTION-AR-MULTI] [V23] Deux tableaux AR suivis en même temps.
+/* [SECTION-AR-MULTI] [V24] Deux tableaux AR suivis en même temps.
    Cible 0 : tableau d'origine (symboles/personnage/halo, inchangé).
    Cible 1 : tableau fleurs/papillons, calques détourés qui flottent.
-   V23 : cible fleurs recompilée depuis photo nette de face, rectifiée
-   1400x738, cache-bust ?v=23 sur tous les fichiers AR, pré-contrôle
-   des fichiers (message exact si un fichier manque sur GitHub),
-   redémarrage AR seulement si l'ancien targets.mind était chargé. */
+   V24 — cause probable du « rien ne se passe » v23 : course au démarrage.
+   Le composant mindar-image de l'origine ne lit sa config qu'à init()
+   (pas d'update) et démarre sur renderstart avec targets.mind/maxTrack:1.
+   Changer l'attribut ou appeler setup() pendant que le contrôleur se crée
+   peut laisser un contrôleur maxTrack:1, ou une entité cible 1 ajoutée
+   après setupMarker() (postMatrix null = jamais affichée), tout en ayant
+   l'air correct (2 dimensions chargées). V24 force donc UN redémarrage
+   propre après le premier démarrage : setup multi d'abord, stop, start —
+   le contrôleur naît alors avec maxTrack:2 et les deux entités reçoivent
+   setupMarker(). Calques en URL directe (pas d'a-assets dynamique),
+   bandeau d'état visible, cache-bust ?v=24, warmupTolerance 2. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=23';
+  const V = '?v=24';
   const CIBLES = './targets-multi.mind' + V;
+  const debut = Date.now();
 
-  const assets = sceneEl.querySelector('a-assets') || sceneEl;
-  const couches = [
-    ['fleursAR', './fleurs.png' + V, 0.055, '0 0.014 0.055', 2400, 0],
-    ['papillon1AR', './papillon-1.png' + V, 0.105, '0.012 0.026 0.105', 1500, 120],
-    ['papillon2AR', './papillon-2.png' + V, 0.125, '-0.010 0.030 0.125', 1700, 420],
-    ['papillon3AR', './papillon-3.png' + V, 0.145, '0.010 0.024 0.145', 1600, 700],
-    ['papillon4AR', './papillon-4.png' + V, 0.165, '-0.012 0.034 0.165', 1900, 250]
-  ];
-  for (const [id, src] of couches) {
-    if (!document.getElementById(id)) {
-      const img = document.createElement('img');
-      img.id = id; img.src = src; img.crossOrigin = 'anonymous';
-      assets.appendChild(img);
-    }
+  /* [V24-TESTABLE] décision pure de démarrage (testée hors navigateur). */
+  function decisionV24(e) {
+    if (e.fichiersOk === false) return 'bloque-fichiers';
+    if (!e.systeme) return 'attendre-systeme';
+    if (e.redemarre) return e.cibles >= 2 ? 'pret' : 'attendre-redemarrage';
+    if (e.pretRecu || e.cibles > 0) return 'redemarrer-propre';
+    if (!e.controleur && e.ageMs > 6000) return 'demarrer';
+    if (e.controleur && e.ageMs > 12000) return 'redemarrer-propre';
+    return 'attendre-demarrage';
   }
 
+  /* Bandeau d'état : Maharo doit voir où en est l'AR, pas deviner.
+     Tap = relancer proprement (geste utilisateur, aide Safari caméra). */
+  const bandeau = document.createElement('button');
+  bandeau.id = 'arEtatV24';
+  bandeau.type = 'button';
+  bandeau.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);' +
+    'top:calc(64px + env(safe-area-inset-top));z-index:9999;max-width:92vw;' +
+    'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
+    'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
+    'text-align:center;pointer-events:auto';
+  bandeau.textContent = 'AR v24 : démarrage…';
+  document.body.appendChild(bandeau);
+  let bandeauTimer = null;
+  const dire = (texte, cacherApres) => {
+    bandeau.textContent = texte;
+    bandeau.style.display = '';
+    clearTimeout(bandeauTimer);
+    if (cacherApres) bandeauTimer = setTimeout(() => {
+      bandeau.style.display = 'none';
+    }, cacherApres);
+    if (typeof info === 'function') info(texte);
+  };
+
+  /* Entité cible 1, calques en URL directe : un <img> ajouté après coup
+     dans a-assets peut ne jamais devenir une texture A-Frame. */
+  const couches = [
+    ['./fleurs.png' + V, 0.055, '0 0.014 0.055', 2400, 0, false],
+    ['./papillon-1.png' + V, 0.105, '0.012 0.026 0.105', 1500, 120, true],
+    ['./papillon-2.png' + V, 0.125, '-0.010 0.030 0.125', 1700, 420, true],
+    ['./papillon-3.png' + V, 0.145, '0.010 0.024 0.145', 1600, 700, true],
+    ['./papillon-4.png' + V, 0.165, '-0.012 0.034 0.165', 1900, 250, true]
+  ];
   const entite = document.createElement('a-entity');
   entite.id = 'tableauFleursAR';
   entite.setAttribute('mindar-image-target', 'targetIndex: 1');
-  for (const [id, , z, vers, duree, delai] of couches) {
+  for (const [src, z, vers, duree, delai, tourne] of couches) {
     const plan = document.createElement('a-plane');
-    plan.setAttribute('src', '#' + id);
+    plan.setAttribute('src', src);
     plan.setAttribute('width', '1');
     plan.setAttribute('height', '0.527');
     plan.setAttribute('position', '0 0 ' + z);
-    plan.setAttribute('material', 'shader: flat; transparent: true; alphaTest: 0.05');
+    plan.setAttribute('material',
+      'shader: flat; transparent: true; alphaTest: 0.05; side: double');
     plan.setAttribute('animation',
       'property: position; to: ' + vers + '; dir: alternate; loop: true; dur: ' +
       duree + '; delay: ' + delai + '; easing: easeInOutSine');
-    if (id !== 'fleursAR') {
+    if (tourne) {
       plan.setAttribute('animation__rotation',
-        'property: rotation; from: 0 0 -1.2; to: 0 0 1.2; dir: alternate; loop: true; dur: ' +
-        (duree + 350) + '; delay: ' + delai + '; easing: easeInOutSine');
+        'property: rotation; from: 0 0 -1.2; to: 0 0 1.2; dir: alternate; ' +
+        'loop: true; dur: ' + (duree + 350) + '; delay: ' + delai +
+        '; easing: easeInOutSine');
     }
     entite.appendChild(plan);
   }
   sceneEl.appendChild(entite);
-  entite.addEventListener('targetFound', () => {
-    if (typeof info === 'function') info('Tableau fleurs détecté');
-  });
+  entite.addEventListener('targetFound', () =>
+    dire('Tableau fleurs détecté', 3500));
+  entite.addEventListener('targetLost', () =>
+    dire('Tableau fleurs perdu — vise-le en entier', 3500));
+  const entite0 = sceneEl.querySelector('[mindar-image-target]');
+  if (entite0 && entite0 !== entite) {
+    entite0.addEventListener('targetFound', () =>
+      dire('Tableau d’origine détecté', 3500));
+  }
 
-  sceneEl.setAttribute('mindar-image',
-    'imageTargetSrc: ' + CIBLES + '; maxTrack: 2; filterMinCF: 0.0001; ' +
-    'filterBeta: 10; warmupTolerance: 5; missTolerance: 10');
-
-  /* Pré-contrôle : dire exactement quel fichier manque sur GitHub,
-     au lieu d'un chargement AR qui tourne en boucle. */
+  /* Pré-contrôle fichiers : message exact plutôt qu'un rien silencieux. */
   const fichiers = ['targets-multi.mind', 'fleurs.png', 'papillon-1.png',
     'papillon-2.png', 'papillon-3.png', 'papillon-4.png'];
+  let fichiersOk = null;
   Promise.all(fichiers.map(f =>
     fetch('./' + f + V, { method: 'HEAD' })
       .then(r => r.ok ? null : f)
       .catch(() => f)
   )).then(manquants => {
     const m = manquants.filter(Boolean);
-    if (m.length && typeof info === 'function') {
-      info('Fichier AR manquant sur GitHub : ' + m.join(', '));
-    }
-    window.__toileV23FichiersManquants = m;
+    fichiersOk = m.length === 0;
+    window.__toileV24FichiersManquants = m;
+    if (m.length) dire('Fichier AR manquant sur GitHub : ' + m.join(', '));
   });
 
-  /* Appliquer la config multi sans casser un démarrage déjà correct :
-     - système pas encore démarré : setup simple, le démarrage suivra ;
-     - déjà démarré sur l'ancien targets.mind (1 cible) : redémarrer
-       une seule fois, quand les cibles sont chargées ;
-     - déjà sur targets-multi v23 avec 2 cibles : ne rien toucher. */
-  let redemarre = false;
+  const systeme = () =>
+    sceneEl.systems && sceneEl.systems['mindar-image-system'];
+  const dimensions = sys =>
+    (sys && sys.controller && sys.controller.markerDimensions) || null;
   const configurer = sys => sys.setup({
     imageTargetSrc: CIBLES, maxTrack: 2,
     filterMinCF: 0.0001, filterBeta: 10,
-    warmupTolerance: 5, missTolerance: 10,
+    warmupTolerance: 2, missTolerance: 10,
     showStats: false, uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes'
   });
-  const appliquer = () => {
-    const sys = sceneEl.systems && sceneEl.systems['mindar-image-system'];
-    if (!sys) return false;
-    const dims = sys.controller && sys.controller.markerDimensions;
-    const surMulti = (sys.imageTargetSrc || '').includes('targets-multi');
-    if (surMulti && dims && dims.length >= 2) return true;
-    if (!sys.controller) { configurer(sys); return false; }
-    if (dims && !redemarre) {
-      redemarre = true;
-      configurer(sys);
-      try { sys.stop(); } catch (e) {}
-      setTimeout(() => { try { sys.start(); } catch (e) {} }, 120);
+
+  let redemarre = false;
+  let pretRecu = false;
+  let pretAffiche = false;
+
+  /* Filet : si une entité a raté setupMarker() (postMatrix null),
+     le lui appliquer dès que les dimensions des 2 cibles sont connues. */
+  const reparerAncres = sys => {
+    const dims = dimensions(sys);
+    if (!dims || dims.length < 2) return;
+    for (const a of (sys.anchorEntities || [])) {
+      if (a.el && !a.el.postMatrix && dims[a.targetIndex]) {
+        try { a.el.setupMarker(dims[a.targetIndex]); } catch (e) {}
+      }
     }
-    return false;
   };
-  let essais = 0;
-  const boucle = setInterval(() => {
-    if (appliquer() || ++essais > 60) clearInterval(boucle);
-  }, 500);
-  appliquer();
+
+  const redemarrerPropre = () => {
+    const sys = systeme();
+    if (!sys || redemarre) return;
+    redemarre = true;
+    dire('AR v24 : redémarrage 2 tableaux…');
+    configurer(sys);
+    try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
+    setTimeout(() => {
+      try { sys.start(); } catch (e) {
+        dire('AR v24 : caméra bloquée — touche ce bandeau pour relancer');
+      }
+      if (typeof verifier === 'function') {
+        try { verifier(); } catch (e) {}
+      }
+    }, 300);
+  };
+  bandeau.addEventListener('click', () => {
+    redemarre = false;
+    pretAffiche = false;
+    redemarrerPropre();
+  });
+
   sceneEl.addEventListener('arReady', () => {
-    const sys = sceneEl.systems && sceneEl.systems['mindar-image-system'];
-    const dims = sys && sys.controller && sys.controller.markerDimensions;
-    if (dims && dims.length >= 2 && typeof info === 'function') {
-      info('AR v23 : 2 tableaux prêts');
+    pretRecu = true;
+    const sys = systeme();
+    reparerAncres(sys);
+    const dims = dimensions(sys);
+    if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
+      pretAffiche = true;
+      dire('AR v24 : 2 tableaux prêts — vise un tableau', 6000);
     }
   });
-  window.__toileV23 = { cibles: 2, maxTrack: 2, fichier: CIBLES };
+  sceneEl.addEventListener('arError', () =>
+    dire('AR v24 : erreur caméra — touche ce bandeau pour relancer'));
+
+  let essais = 0;
+  const boucle = setInterval(() => {
+    const sys = systeme();
+    const dims = dimensions(sys);
+    const action = decisionV24({
+      fichiersOk,
+      systeme: !!sys,
+      controleur: !!(sys && sys.controller),
+      cibles: dims ? dims.length : 0,
+      redemarre,
+      pretRecu,
+      ageMs: Date.now() - debut
+    });
+    if (action === 'pret') {
+      reparerAncres(sys);
+      if (!pretAffiche) {
+        pretAffiche = true;
+        dire('AR v24 : 2 tableaux prêts — vise un tableau', 6000);
+      }
+      clearInterval(boucle);
+      return;
+    }
+    if (action === 'redemarrer-propre' || action === 'demarrer') {
+      redemarrerPropre();
+    }
+    if (action === 'bloque-fichiers') { clearInterval(boucle); return; }
+    if (++essais > 90) {
+      clearInterval(boucle);
+      if (!pretAffiche) {
+        dire('AR v24 : pas prêt — touche ce bandeau pour relancer');
+      }
+    }
+  }, 400);
+
+  window.__toileV24 = { cibles: 2, maxTrack: 2, fichier: CIBLES, decisionV24 };
 })();
 </script>
 </body>
