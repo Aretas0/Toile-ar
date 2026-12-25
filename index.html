@@ -12087,11 +12087,26 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    quasi direct + prédiction retard cible 5 ms inchangée ;
    rejet des sauts isolés ; tracking remonté 640x360 (précision
    des points, moins de bruit) ; One Euro recalibré modéré.
-   Cache-bust ?v=41. */
+   Cache-bust ?v=41.
+   V42 — plus de points de suivi (Maharo : « Ajoutons plus de
+   points de suivi ») : targets-multi.mind recompilé, points de
+   tracking frame-à-frame densifiés (extract MindAR : occupation
+   /18 au lieu de /10, candidats 3,5 % au lieu de 2 %, seuil
+   similarité 0,93 au lieu de 0,90). Niveau réellement suivi à
+   l'exécution (128 px) : fleurs 60 -> 127 points, tableau
+   d'origine 30 -> 74 ; niveau 256 px : 70 -> 173 et 52 -> 148.
+   Détection (matching, milliers de points), images grises,
+   dimensions et alignement strictement inchangés : seuls les
+   points de suivi augmentent, répartis sur tout le tableau
+   (grille 4x3 couverte à 12/12). Plus de points bons (sim>0,8)
+   = pose moyennée sur plus de repères, moins de perte quand
+   quelques points décrochent (reflet, bord, sombre). Fichier
+   targets-multi.mind à remplacer aussi (même nom exact).
+   Cache-bust ?v=42. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=41';
+  const V = '?v=42';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12116,7 +12131,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v41 : démarrage…';
+  bandeau.textContent = 'AR v42 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12264,7 +12279,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v41 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v42 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -12584,7 +12599,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v41 : redémarrage 2 tableaux…');
+    dire('AR v42 : redémarrage 2 tableaux…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12592,7 +12607,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v41 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v42 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12617,11 +12632,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v41 : 2 tableaux prêts — vise un tableau', 6000);
+      dire('AR v42 : 2 tableaux prêts — vise un tableau', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v41 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v42 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12640,7 +12655,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v41 : 2 tableaux prêts — vise un tableau', 6000);
+        dire('AR v42 : 2 tableaux prêts — vise un tableau', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12652,7 +12667,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v41 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v42 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -12967,7 +12982,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     modeCamera: () => modeCameraV37,
     filtre: { filterMinCF: 0.0004, filterBeta: 120,
       warmupTolerance: 2, missTolerance: 5 },
-    tracking: '640x360', cibleFps: 120 };
+    tracking: '640x360', cibleFps: 120,
+    /* [V42] points de suivi compilés dans targets-multi.mind */
+    pointsSuivi: { fleurs: [173, 127], origine: [148, 74],
+      avant: { fleurs: [70, 60], origine: [52, 30] } } };
+  window.__toileV42 = window.__toileV41;
   window.__toileV40 = window.__toileV41;
   window.__toileV39 = window.__toileV41;
   window.__toileV38 = { doitCacherARV38,
@@ -13221,7 +13240,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=41';
+  const V='?v=42';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
