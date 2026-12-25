@@ -12269,9 +12269,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       mLocal.decompose(grp.position, grp.quaternion, grp.scale);
     }
   }
-  if (entite0 && groupeOrigine) installerLissage(entite0, groupeOrigine);
-  installerLissage(entite, groupeFleurs);
-  requestAnimationFrame(boucleLissage);
+  /* Second lissage désactivé : il ajoutait du retard. */
 
   /* Pré-contrôle fichiers : message exact plutôt qu'un rien silencieux. */
   const fichiers = ['targets-multi.mind', 'fleurs.png', 'fleurs-gauche.png',
@@ -12295,7 +12293,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     (sys && sys.controller && sys.controller.markerDimensions) || null;
   const configurer = sys => sys.setup({
     imageTargetSrc: CIBLES, maxTrack: 2,
-    filterMinCF: 0.00008, filterBeta: 0.01,
+    filterMinCF: 0.0001, filterBeta: 10,
     warmupTolerance: 4, missTolerance: 18,
     showStats: false, uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes'
   });
@@ -12345,6 +12343,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (!sys || redemarre) return;
     redemarre = true;
     dire('AR v31 : redémarrage 2 tableaux…');
+    document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
     setTimeout(() => {
