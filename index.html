@@ -12007,5 +12007,82 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
  normaliserBadgesV21,framesV21,retimerFramesV21};
 })();
 </script>
+<script>
+/* [SECTION-AR-MULTI] [V22] Deux tableaux AR suivis en même temps.
+   Cible 0 : tableau d'origine (symboles/personnage/halo, inchangé).
+   Cible 1 : tableau fleurs/papillons, calques détourés qui flottent.
+   Fichier cibles : targets-multi.mind (fusion des deux .mind, ordre 0 puis 1).
+   maxTrack: 2 = les deux tableaux peuvent être visibles à l'écran ensemble. */
+(() => {
+  const sceneEl = document.querySelector('a-scene');
+  if (!sceneEl || document.getElementById('tableauFleursAR')) return;
+
+  const assets = sceneEl.querySelector('a-assets') || sceneEl;
+  const couches = [
+    ['fleursAR', './fleurs.png', 0.055, '0 0.014 0.055', 2400, 0],
+    ['papillon1AR', './papillon-1.png', 0.105, '0.012 0.026 0.105', 1500, 120],
+    ['papillon2AR', './papillon-2.png', 0.125, '-0.010 0.030 0.125', 1700, 420],
+    ['papillon3AR', './papillon-3.png', 0.145, '0.010 0.024 0.145', 1600, 700],
+    ['papillon4AR', './papillon-4.png', 0.165, '-0.012 0.034 0.165', 1900, 250]
+  ];
+  for (const [id, src] of couches) {
+    if (!document.getElementById(id)) {
+      const img = document.createElement('img');
+      img.id = id; img.src = src; img.crossOrigin = 'anonymous';
+      assets.appendChild(img);
+    }
+  }
+
+  const entite = document.createElement('a-entity');
+  entite.id = 'tableauFleursAR';
+  entite.setAttribute('mindar-image-target', 'targetIndex: 1');
+  for (const [id, , z, vers, duree, delai] of couches) {
+    const plan = document.createElement('a-plane');
+    plan.setAttribute('src', '#' + id);
+    plan.setAttribute('width', '1');
+    plan.setAttribute('height', '0.527');
+    plan.setAttribute('position', '0 0 ' + z);
+    plan.setAttribute('material', 'shader: flat; transparent: true; alphaTest: 0.05');
+    plan.setAttribute('animation',
+      'property: position; to: ' + vers + '; dir: alternate; loop: true; dur: ' +
+      duree + '; delay: ' + delai + '; easing: easeInOutSine');
+    if (id !== 'fleursAR') {
+      plan.setAttribute('animation__rotation',
+        'property: rotation; from: 0 0 -1.2; to: 0 0 1.2; dir: alternate; loop: true; dur: ' +
+        (duree + 350) + '; delay: ' + delai + '; easing: easeInOutSine');
+    }
+    entite.appendChild(plan);
+  }
+  sceneEl.appendChild(entite);
+  entite.addEventListener('targetFound', () => {
+    if (typeof info === 'function') info('Tableau fleurs détecté');
+  });
+
+  sceneEl.setAttribute('mindar-image',
+    'imageTargetSrc: ./targets-multi.mind; maxTrack: 2; filterMinCF: 0.0001; ' +
+    'filterBeta: 10; warmupTolerance: 5; missTolerance: 10');
+
+  const appliquer = () => {
+    const sys = sceneEl.systems && sceneEl.systems['mindar-image-system'];
+    if (!sys || sys.__toileMultiV22) return;
+    sys.__toileMultiV22 = true;
+    const dejaDemarre = !!sys.controller;
+    sys.setup({
+      imageTargetSrc: './targets-multi.mind', maxTrack: 2,
+      filterMinCF: 0.0001, filterBeta: 10,
+      warmupTolerance: 5, missTolerance: 10,
+      showStats: false, uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes'
+    });
+    if (dejaDemarre) {
+      try { sys.stop(); } catch (e) {}
+      setTimeout(() => { try { sys.start(); } catch (e) {} }, 60);
+    }
+  };
+  if (sceneEl.hasLoaded) appliquer();
+  else sceneEl.addEventListener('loaded', appliquer);
+  appliquer();
+  window.__toileV22 = { cibles: 2, maxTrack: 2, fichier: './targets-multi.mind' };
+})();
+</script>
 </body>
 </html>
