@@ -12008,22 +12008,26 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 })();
 </script>
 <script>
-/* [SECTION-AR-MULTI] [V22] Deux tableaux AR suivis en même temps.
+/* [SECTION-AR-MULTI] [V23] Deux tableaux AR suivis en même temps.
    Cible 0 : tableau d'origine (symboles/personnage/halo, inchangé).
    Cible 1 : tableau fleurs/papillons, calques détourés qui flottent.
-   Fichier cibles : targets-multi.mind (fusion des deux .mind, ordre 0 puis 1).
-   maxTrack: 2 = les deux tableaux peuvent être visibles à l'écran ensemble. */
+   V23 : cible fleurs recompilée depuis photo nette de face, rectifiée
+   1400x738, cache-bust ?v=23 sur tous les fichiers AR, pré-contrôle
+   des fichiers (message exact si un fichier manque sur GitHub),
+   redémarrage AR seulement si l'ancien targets.mind était chargé. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
+  const V = '?v=23';
+  const CIBLES = './targets-multi.mind' + V;
 
   const assets = sceneEl.querySelector('a-assets') || sceneEl;
   const couches = [
-    ['fleursAR', './fleurs.png', 0.055, '0 0.014 0.055', 2400, 0],
-    ['papillon1AR', './papillon-1.png', 0.105, '0.012 0.026 0.105', 1500, 120],
-    ['papillon2AR', './papillon-2.png', 0.125, '-0.010 0.030 0.125', 1700, 420],
-    ['papillon3AR', './papillon-3.png', 0.145, '0.010 0.024 0.145', 1600, 700],
-    ['papillon4AR', './papillon-4.png', 0.165, '-0.012 0.034 0.165', 1900, 250]
+    ['fleursAR', './fleurs.png' + V, 0.055, '0 0.014 0.055', 2400, 0],
+    ['papillon1AR', './papillon-1.png' + V, 0.105, '0.012 0.026 0.105', 1500, 120],
+    ['papillon2AR', './papillon-2.png' + V, 0.125, '-0.010 0.030 0.125', 1700, 420],
+    ['papillon3AR', './papillon-3.png' + V, 0.145, '0.010 0.024 0.145', 1600, 700],
+    ['papillon4AR', './papillon-4.png' + V, 0.165, '-0.012 0.034 0.165', 1900, 250]
   ];
   for (const [id, src] of couches) {
     if (!document.getElementById(id)) {
@@ -12059,29 +12063,65 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   });
 
   sceneEl.setAttribute('mindar-image',
-    'imageTargetSrc: ./targets-multi.mind; maxTrack: 2; filterMinCF: 0.0001; ' +
+    'imageTargetSrc: ' + CIBLES + '; maxTrack: 2; filterMinCF: 0.0001; ' +
     'filterBeta: 10; warmupTolerance: 5; missTolerance: 10');
 
+  /* Pré-contrôle : dire exactement quel fichier manque sur GitHub,
+     au lieu d'un chargement AR qui tourne en boucle. */
+  const fichiers = ['targets-multi.mind', 'fleurs.png', 'papillon-1.png',
+    'papillon-2.png', 'papillon-3.png', 'papillon-4.png'];
+  Promise.all(fichiers.map(f =>
+    fetch('./' + f + V, { method: 'HEAD' })
+      .then(r => r.ok ? null : f)
+      .catch(() => f)
+  )).then(manquants => {
+    const m = manquants.filter(Boolean);
+    if (m.length && typeof info === 'function') {
+      info('Fichier AR manquant sur GitHub : ' + m.join(', '));
+    }
+    window.__toileV23FichiersManquants = m;
+  });
+
+  /* Appliquer la config multi sans casser un démarrage déjà correct :
+     - système pas encore démarré : setup simple, le démarrage suivra ;
+     - déjà démarré sur l'ancien targets.mind (1 cible) : redémarrer
+       une seule fois, quand les cibles sont chargées ;
+     - déjà sur targets-multi v23 avec 2 cibles : ne rien toucher. */
+  let redemarre = false;
+  const configurer = sys => sys.setup({
+    imageTargetSrc: CIBLES, maxTrack: 2,
+    filterMinCF: 0.0001, filterBeta: 10,
+    warmupTolerance: 5, missTolerance: 10,
+    showStats: false, uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes'
+  });
   const appliquer = () => {
     const sys = sceneEl.systems && sceneEl.systems['mindar-image-system'];
-    if (!sys || sys.__toileMultiV22) return;
-    sys.__toileMultiV22 = true;
-    const dejaDemarre = !!sys.controller;
-    sys.setup({
-      imageTargetSrc: './targets-multi.mind', maxTrack: 2,
-      filterMinCF: 0.0001, filterBeta: 10,
-      warmupTolerance: 5, missTolerance: 10,
-      showStats: false, uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes'
-    });
-    if (dejaDemarre) {
+    if (!sys) return false;
+    const dims = sys.controller && sys.controller.markerDimensions;
+    const surMulti = (sys.imageTargetSrc || '').includes('targets-multi');
+    if (surMulti && dims && dims.length >= 2) return true;
+    if (!sys.controller) { configurer(sys); return false; }
+    if (dims && !redemarre) {
+      redemarre = true;
+      configurer(sys);
       try { sys.stop(); } catch (e) {}
-      setTimeout(() => { try { sys.start(); } catch (e) {} }, 60);
+      setTimeout(() => { try { sys.start(); } catch (e) {} }, 120);
     }
+    return false;
   };
-  if (sceneEl.hasLoaded) appliquer();
-  else sceneEl.addEventListener('loaded', appliquer);
+  let essais = 0;
+  const boucle = setInterval(() => {
+    if (appliquer() || ++essais > 60) clearInterval(boucle);
+  }, 500);
   appliquer();
-  window.__toileV22 = { cibles: 2, maxTrack: 2, fichier: './targets-multi.mind' };
+  sceneEl.addEventListener('arReady', () => {
+    const sys = sceneEl.systems && sceneEl.systems['mindar-image-system'];
+    const dims = sys && sys.controller && sys.controller.markerDimensions;
+    if (dims && dims.length >= 2 && typeof info === 'function') {
+      info('AR v23 : 2 tableaux prêts');
+    }
+  });
+  window.__toileV23 = { cibles: 2, maxTrack: 2, fichier: CIBLES };
 })();
 </script>
 </body>
