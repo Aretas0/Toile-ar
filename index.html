@@ -10769,6 +10769,135 @@ window.__toileV18={pisteCalqueV18,trierCalquesV18,
  pistesApresDragCalquesV18,calquesMasquesPourV18,
  doitRestaurerPlayheadV18,texteBadgePerfV18,
  synchroniserOrdreCalquesV18,majBoutonCalquesV18,alignerEntetesV18};
+/* =====================================================================
+   [V19] Ligne des touches + ligne d'édition stables (vidéo Maharo).
+   Cause : après Cut, afficherPanneau reconstruit toute la timeline,
+   la nouvelle barre d'outils naissait avec scrollLeft=0 (rangée des
+   touches repartie au début, Sélection visible au lieu de Cut), et
+   certains handlers (sélection clip, liste CC) déplaçaient encore le
+   playhead. Règle v19 : aucun clic outil/Cut/onglet/catégorie/
+   sélection/coupe ne déplace ni la rangée des touches ni la ligne
+   d'édition. Seul l'utilisateur déplace : scrub ruler/timeline,
+   lecture, précédent/suivant, marqueurs, boutons de navigation
+   explicites (▶, timecodes), Retour/Refaire, Home/End.
+   Chercher [V19-1] rangée touches, [V19-2] playhead, [V19-TESTABLE].
+   ===================================================================== */
+/* [V19-TESTABLE] fonctions pures */
+function navigationVolontaireV19(libelle,classe){
+ const l=String(libelle||'').trim();
+ if(/prevV17|nextV17/.test(classe||''))return true;
+ if(['Retour','Refaire','▶','Tester la boucle'].includes(l))return true;
+ if(/^(Marqueur|Bord) (précédent|suivant)/.test(l))return true;
+ if(/^\d{2}:\d{2}([.:]\d{2})?$/.test(l))return true; /* bouton timecode */
+ if(/^◆ \d/.test(l))return true; /* keyframe listé : aller à ce temps */
+ return false}
+function doitRestaurerV19(avant,apres,playing,memeEdition,volontaire){
+ return !volontaire&&!!memeEdition&&!playing&&
+  Number.isFinite(avant)&&Number.isFinite(apres)&&
+  Math.abs(apres-avant)>.002}
+/* [/V19-TESTABLE] */
+
+/* [V19-1] scrolls des rangées de touches conservés entre reconstructions.
+   On mémorise en continu (scroll utilisateur) et on restaure après
+   chaque reconstruction, y compris après les scrollIntoView différés
+   des catégories qui recentraient la rangée tout seuls. */
+const RANGEES_V19=['tlOutilsV17','edOnglets','navModesV17','clipOutils','trimBarV17'];
+const scrollsV19={};
+let reconstructionV19=0,dernierClicV19={libelle:'',classe:'',t:0};
+function capturerScrollsV19(){
+ for(const id of RANGEES_V19){
+  const e=document.getElementById(id);
+  if(e&&e.scrollWidth>e.clientWidth)scrollsV19[id]=e.scrollLeft}}
+function restaurerScrollsV19(){
+ for(const id of RANGEES_V19){
+  const e=document.getElementById(id);
+  if(e&&scrollsV19[id]!=null&&Math.abs(e.scrollLeft-scrollsV19[id])>1)
+   e.scrollLeft=scrollsV19[id]}}
+document.addEventListener('scroll',e=>{
+ const id=e.target&&e.target.id;
+ if(!RANGEES_V19.includes(id))return;
+ /* pendant une reconstruction, le scroll à 0 de la nouvelle rangée
+    ne doit pas écraser la position mémorisée de l'utilisateur */
+ if(reconstructionV19&&e.target.scrollLeft===0&&scrollsV19[id]>0)return;
+ scrollsV19[id]=e.target.scrollLeft;
+},true);
+
+/* [V19-2] garde clic : capture avant les handlers, restauration après.
+   Couvre boutons de l'éditeur et blocs timeline, pas seulement les
+   zones v18. Play exclu (lecture volontaire), navigation explicite
+   exclue via navigationVolontaireV19. */
+function libelleCibleV19(cible){
+ return (cible.title||cible.getAttribute('aria-label')||
+  cible.textContent||'').trim().replace(/\s+/g,' ')}
+document.addEventListener('pointerdown',e=>{
+ if(!editeurOuvert)return;
+ capturerScrollsV19();
+ const cible=e.target.closest&&e.target.closest('button,.tlBloc');
+ if(cible)dernierClicV19={libelle:libelleCibleV19(cible),
+  classe:cible.className||'',t:performance.now()};
+},true);
+document.addEventListener('click',e=>{
+ if(!editeurOuvert||ED.playing)return;
+ const cible=e.target.closest&&e.target.closest(
+  '#editeur button,#edOnglets button,#navModesV17 button,.tlBloc');
+ if(!cible)return;
+ const libelle=libelleCibleV19(cible);
+ if(cible.id==='edJoue'||cible.classList.contains('joue'))return;
+ if(navigationVolontaireV19(libelle,cible.className||''))return;
+ const editionAvant=ED,playheadAvant=ED.playhead||0;
+ capturerScrollsV19();
+ for(const delai of[0,80,350])setTimeout(()=>{
+  if(doitRestaurerV19(playheadAvant,ED.playhead||0,!!ED.playing,
+      ED===editionAvant,false))
+   allerTemps(clamp(playheadAvant,0,Math.max(0,dureeMontage())));
+  restaurerScrollsV19();
+ },delai);
+},true);
+
+/* [V19-1]+[V19-2] panneau reconstruit : playhead et rangées restaurés,
+   sauf navigation volontaire récente (Retour/Refaire/marqueur/▶) ou
+   changement d'édition (ouverture, restauration de projet). */
+const afficherPanneauOrigV19=afficherPanneau;
+afficherPanneau=function(){
+ capturerScrollsV19();
+ const editionAvant=ED,playheadAvant=ED.playhead||0,
+  lectureAvant=!!ED.playing,t0=performance.now();
+ const volontaire=performance.now()-dernierClicV19.t<600&&
+  navigationVolontaireV19(dernierClicV19.libelle,dernierClicV19.classe);
+ reconstructionV19++;
+ try{afficherPanneauOrigV19()}finally{reconstructionV19--}
+ if(doitRestaurerV19(playheadAvant,ED.playhead||0,false,
+     ED===editionAvant,volontaire)){
+  const cible=playheadAvant+
+   (lectureAvant?(performance.now()-t0)/1000:0);
+  allerTemps(clamp(cible,0,Math.max(0,dureeMontage())))}
+ restaurerScrollsV19();
+ requestAnimationFrame(restaurerScrollsV19);
+ setTimeout(restaurerScrollsV19,60);
+ setTimeout(restaurerScrollsV19,300);
+};
+const construireToolbarOrigV19=construireToolbarV17;
+construireToolbarV17=function(){
+ capturerScrollsV19();
+ reconstructionV19++;
+ try{construireToolbarOrigV19()}finally{reconstructionV19--}
+ restaurerScrollsV19();
+ requestAnimationFrame(restaurerScrollsV19);
+};
+const construireModesOrigV19=construireModesV17;
+construireModesV17=function(){
+ capturerScrollsV19();
+ reconstructionV19++;
+ try{construireModesOrigV19()}finally{reconstructionV19--}
+ /* le scrollIntoView différé (30 ms, smooth) des catégories ne doit
+    plus recentrer la rangée : on restaure après lui */
+ restaurerScrollsV19();
+ setTimeout(restaurerScrollsV19,80);
+ setTimeout(restaurerScrollsV19,400);
+};
+window.__toileV19={navigationVolontaireV19,doitRestaurerV19,
+ capturerScrollsV19,restaurerScrollsV19,scrollsV19};
+
 })();
 </script>
 </body>
