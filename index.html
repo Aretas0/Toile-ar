@@ -12008,7 +12008,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 })();
 </script>
 <script>
-/* [SECTION-AR-MULTI] [V30] Deux tableaux AR suivis en même temps.
+/* [SECTION-AR-MULTI] [V31] Deux tableaux AR suivis en même temps.
    Cible 0 : tableau d'origine (symboles/personnage/halo, inchangé).
    Cible 1 : tableau fleurs/papillons, calques détourés qui flottent.
    V25 : fleurs/feuilles des côtés gauche et droit aussi détourées
@@ -12038,7 +12038,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    warmup 4 / miss 18, lissage repos renforcé alpha 0.12, prédiction de
    vitesse bornée anti-retard, rejet des sauts de pose isolés, zéro
    allocation par frame (anti GC), caméra 1080p30 focus continu si Safari
-   accepte, pixelRatio plafonné 1,75 (fps tracking). [V30-PASSE2] horizon de
+   accepte, pixelRatio plafonné 1,75 (fps tracking). [V31-PASSE2] horizon de
    prédiction recalculé en secondes bornées, échelle lissée plus lentement
    que la position (anti pompage distance), revue des allocations.
    V30 — exactement comme l'aperçu vidéo validé par Maharo : calques
@@ -12048,16 +12048,18 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    bas-gauche, juste derrière le calque), flottement vertical plus
    ample et lent, papillons qui pivotent davantage, respiration
    d'échelle très légère. Parallaxe franche en angle/distance comme
-   l'aperçu, tracking stable V29 inchangé. Cache-bust ?v=30. */
+   l'aperçu, tracking stable V29 inchangé. Cache-bust ?v=30.
+   V31 — détourages régénérés à l'identique, contours nets et
+   présentables (1896x1000), mêmes noms PNG, cache-bust ?v=31. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=29';
+  const V = '?v=31';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
-  /* [V30-TESTABLE] décision pure de démarrage (testée hors navigateur). */
-  function decisionV30(e) {
+  /* [V31-TESTABLE] décision pure de démarrage (testée hors navigateur). */
+  function decisionV31(e) {
     if (e.fichiersOk === false) return 'bloque-fichiers';
     if (!e.systeme) return 'attendre-systeme';
     if (e.redemarre) return e.cibles >= 2 ? 'pret' : 'attendre-redemarrage';
@@ -12070,14 +12072,14 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   /* Bandeau d'état : Maharo doit voir où en est l'AR, pas deviner.
      Tap = relancer proprement (geste utilisateur, aide Safari caméra). */
   const bandeau = document.createElement('button');
-  bandeau.id = 'arEtatV30';
+  bandeau.id = 'arEtatV31';
   bandeau.type = 'button';
   bandeau.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);' +
     'top:calc(64px + env(safe-area-inset-top));z-index:9999;max-width:92vw;' +
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v30 : démarrage…';
+  bandeau.textContent = 'AR v31 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12105,7 +12107,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   entite.id = 'tableauFleursAR';
   entite.setAttribute('mindar-image-target', 'targetIndex: 1');
   const groupeFleurs = document.createElement('a-entity');
-  groupeFleurs.id = 'groupeStableFleursV30';
+  groupeFleurs.id = 'groupeStableFleursV31';
   entite.appendChild(groupeFleurs);
   for (const [src, z, vers, duree, delai, tourne] of couches) {
     /* Groupe par calque : ombre portée + calque flottent ensemble,
@@ -12160,39 +12162,39 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     entite0.addEventListener('targetFound', () =>
       dire('Tableau d’origine détecté', 3500));
     groupeOrigine = document.createElement('a-entity');
-    groupeOrigine.id = 'groupeStableOrigineV30';
+    groupeOrigine.id = 'groupeStableOrigineV31';
     while (entite0.firstChild) groupeOrigine.appendChild(entite0.firstChild);
     entite0.appendChild(groupeOrigine);
   }
 
 
-  /* [V30] Lissage de pose adaptatif anti-jitter, sans retard en mouvement.
+  /* [V31] Lissage de pose adaptatif anti-jitter, sans retard en mouvement.
      Petit écart entre pose lissée et pose brute = tremblement tracking :
      on lisse fort. Grand écart = vrai mouvement caméra : on suit presque
      directement. Fonctions pures testées hors navigateur. */
-  function alphaLissageV30(ecart) {
+  function alphaLissageV31(ecart) {
     if (!(ecart > 0)) return 0.12;
     /* Repos : alpha bas anti-tremblement. Mouvement franc : suivi direct. */
     return Math.min(0.94, 0.12 + Math.pow(ecart, 0.72) * 2.4);
   }
-  function facteurPredictionV30(vitesse, dtMs) {
+  function facteurPredictionV31(vitesse, dtMs) {
     if (!(vitesse > 0)) return 0;
     /* Prédiction courte (max ~28 ms) seulement si mouvement cohérent :
        compense le retard du lissage sans inventer de trajectoire. */
-    /* [V30-PASSE2] horizon en secondes, borné 28 ms : à vitesse 0,5 u/s
+    /* [V31-PASSE2] horizon en secondes, borné 28 ms : à vitesse 0,5 u/s
        cela avance la cible de 0,014 u, pas d'un saut visible. */
     return Math.min(0.028, 0.012 + vitesse * 0.02) *
       Math.min(1.4, Math.max(0.6, (dtMs || 16.7) / 16.7));
   }
-  function estAberranteV30(ecartPos, ecartAngle, dtMs) {
+  function estAberranteV31(ecartPos, ecartAngle, dtMs) {
     const pas = Math.max(0.5, (dtMs || 16.7) / 16.7);
     return ecartPos > 0.34 * pas || ecartAngle > 0.85 * pas;
   }
-  function alphaSelonDtV30(alpha, dtMs) {
+  function alphaSelonDtV31(alpha, dtMs) {
     const pas = Math.min(4, Math.max(0.25, (dtMs || 16.7) / 16.7));
     return 1 - Math.pow(1 - alpha, pas);
   }
-  function dansZoneMorteV30(ecartPos, ecartAngle) {
+  function dansZoneMorteV31(ecartPos, ecartAngle) {
     return ecartPos < 0.0022 && ecartAngle < 0.003;
   }
 
@@ -12207,8 +12209,8 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   const _mS = (typeof THREE !== 'undefined') ? new THREE.Matrix4() : null;
   const _mLocal = (typeof THREE !== 'undefined') ? new THREE.Matrix4() : null;
   function installerLissage(entiteAncre, groupe) {
-    if (!entiteAncre || !groupe || groupe.dataset.lissageV30) return;
-    groupe.dataset.lissageV30 = '1';
+    if (!entiteAncre || !groupe || groupe.dataset.lissageV31) return;
+    groupe.dataset.lissageV31 = '1';
     const etat = { entiteAncre, groupe, init: false, pos: null, quat: null,
       echelle: null, dernier: 0, vel: null, velQuat: null, aberrantes: 0 };
     entiteAncre.addEventListener('targetFound', () => { etat.init = false; etat.aberrantes = 0; });
@@ -12235,18 +12237,18 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       const dtMs = maintenant - e.dernier;
       const ecartPos = e.pos.distanceTo(pos);
       const ecartAngle = e.quat.angleTo(quat);
-      if (estAberranteV30(ecartPos, ecartAngle, dtMs) && e.aberrantes < 3) {
+      if (estAberranteV31(ecartPos, ecartAngle, dtMs) && e.aberrantes < 3) {
         /* Saut de pose isolé (faux matching) : on garde la pose stable.
            Après 3 frames cohérentes, c'est un vrai déplacement : on suit. */
         e.aberrantes++;
       } else {
         e.aberrantes = 0;
-        if (!dansZoneMorteV30(ecartPos, ecartAngle)) {
-          const alpha = alphaSelonDtV30(
-            alphaLissageV30(ecartPos + ecartAngle * 0.5), dtMs);
+        if (!dansZoneMorteV31(ecartPos, ecartAngle)) {
+          const alpha = alphaSelonDtV31(
+            alphaLissageV31(ecartPos + ecartAngle * 0.5), dtMs);
           _avant.copy(e.pos);
           /* Cible prédite : pose brute + vitesse lissée, bornée. */
-          const fp = facteurPredictionV30(e.vel.length(), dtMs);
+          const fp = facteurPredictionV31(e.vel.length(), dtMs);
           _cible.copy(pos).addScaledVector(e.vel, fp);
           e.pos.lerp(_cible, alpha);
           e.quat.slerp(quat, alpha);
@@ -12282,7 +12284,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   )).then(manquants => {
     const m = manquants.filter(Boolean);
     fichiersOk = m.length === 0;
-    window.__toileV30FichiersManquants = m;
+    window.__toileV31FichiersManquants = m;
     if (m.length) dire('Fichier AR manquant sur GitHub : ' + m.join(', '));
   });
 
@@ -12341,12 +12343,12 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v30 : redémarrage 2 tableaux…');
+    dire('AR v31 : redémarrage 2 tableaux…');
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
     setTimeout(() => {
       try { sys.start(); } catch (e) {
-        dire('AR v30 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v31 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12367,17 +12369,17 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v30 : 2 tableaux prêts — vise un tableau', 6000);
+      dire('AR v31 : 2 tableaux prêts — vise un tableau', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v30 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v31 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
     const sys = systeme();
     const dims = dimensions(sys);
-    const action = decisionV30({
+    const action = decisionV31({
       fichiersOk,
       systeme: !!sys,
       controleur: !!(sys && sys.controller),
@@ -12390,7 +12392,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v30 : 2 tableaux prêts — vise un tableau', 6000);
+        dire('AR v31 : 2 tableaux prêts — vise un tableau', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12402,14 +12404,14 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v30 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v31 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
 
-  window.__toileV30 = { cibles: 2, maxTrack: 2, fichier: CIBLES, decisionV30,
-    alphaLissageV30, alphaSelonDtV30, dansZoneMorteV30,
-    facteurPredictionV30, estAberranteV30,
+  window.__toileV30 = { cibles: 2, maxTrack: 2, fichier: CIBLES, decisionV31,
+    alphaLissageV31, alphaSelonDtV31, dansZoneMorteV31,
+    facteurPredictionV31, estAberranteV31,
     couches: couches.map(c => c[0]) };
 })();
 </script>
