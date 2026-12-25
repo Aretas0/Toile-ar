@@ -11157,6 +11157,854 @@ window.__toileV20={cibleSeekV20,statsPixelsV20,imageMasqueeV20,
  suspectMasqueV20,audioRecuperableV20,ordreCompositingV20,
  recupererBlobsV20};
 
+
+/* ============================================================
+   [V21] Galerie sans doublon + durée seule + recharge même page
+   + [SECTION-ANIMATION] dessin 2D image par image
+   - [V21-1] identité stable du média, export/arrière-plan en place
+   - [V21-2] badge vidéo = durée seule, aucun emoji/icône lecture
+   - [V21-3] rechargement = page exacte, timeline seulement si on y était
+   - [V21-4] catégorie Animation visible, frames/FPS/hold/pelure
+   ============================================================ */
+const styleV21=document.createElement('style');
+styleV21.textContent=
+'#edPanneau .dureeV{font-variant-numeric:tabular-nums}'+
+'.frameStripV21{display:flex;gap:8px;overflow-x:auto;padding:8px 2px 10px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}'+
+'.frameV21{flex:0 0 58px;min-height:64px;border-radius:14px;border:2px solid #ffffff2b;background:#2b2633;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;scroll-snap-align:center}'+
+'.frameV21 b{font-size:18px;line-height:1}.frameV21 span{font-size:10px;color:#cfc8dc}'+
+'.frameV21.on{border-color:#ffd60a;background:#4a3f16;box-shadow:0 0 0 2px #ffd60a33}'+
+'.frameV21.vide{opacity:.72;border-style:dashed}'+
+'.framePlusV21{flex:0 0 58px;min-height:64px;border-radius:14px;border:2px dashed #ffd60a88;background:#ffd60a14;color:#ffd60a;font-size:24px}'+
+'.animInfoV21{color:#d8d2e6;font-size:12.5px;line-height:1.45;padding:2px 4px 6px}'+
+'.animInfoV21 b{color:#fff}'+
+'body:not(.pc) #navModesV17 button{min-width:0;padding-left:1px;padding-right:1px;font-size:9.5px;white-space:nowrap}';
+document.head.append(styleV21);
+
+/* ---------- [V21-TESTABLE] logique pure ---------- */
+function texteDureeV21(d){
+  const n=Number(d);
+  return Number.isFinite(n)&&n>0?mmss(n):'';
+}
+function pageAuRechargementV21(sauve){
+  const page=sauve&&['camera','galerie','plein','edit'].includes(sauve.page)?
+    sauve.page:'camera';
+  return{page,ouvrirTimeline:page==='edit'};
+}
+function doitMettreAJourMemeMediaV21(e){
+  return !!(e&&e.editeurOuvert&&e.srcExiste&&!e.estFichier&&!e.court&&
+    !e.fileEnCours);
+}
+function planDedoublonnageV21(metas){
+  const supprimer=[],fusionner=[],pris=new Set();
+  const parId=new Map();
+  for(const m of metas){
+    if(!m.idMedia)continue;
+    if(!parId.has(m.idMedia))parId.set(m.idMedia,[]);
+    parId.get(m.idMedia).push(m);
+  }
+  for(const groupe of parId.values()){
+    if(groupe.length<2)continue;
+    const vers=groupe[0];
+    for(const de of groupe.slice(1)){
+      if(pris.has(de.id))continue;
+      pris.add(de.id);supprimer.push(de.id);
+      fusionner.push({de:de.id,vers:vers.id});
+    }
+  }
+  const groupes=new Map();
+  for(const m of metas){
+    if(pris.has(m.id)||!m.origSize||!m.origType)continue;
+    const cle=m.origSize+'|'+m.origType+'|'+(m.date||0);
+    if(!groupes.has(cle))groupes.set(cle,[]);
+    groupes.get(cle).push(m);
+  }
+  for(const [cle,copies] of groupes){
+    const [taille,type,date]=cle.split('|');
+    const original=metas.find(m=>!pris.has(m.id)&&!m.origSize&&
+      m.bSize===Number(taille)&&m.bType===type&&
+      String(m.date||0)===date);
+    const vers=original||copies[0];
+    for(const de of copies){
+      if(de.id===vers.id||pris.has(de.id))continue;
+      pris.add(de.id);supprimer.push(de.id);
+      fusionner.push({de:de.id,vers:vers.id});
+    }
+  }
+  return{supprimer,fusionner,
+    garder:metas.filter(m=>!pris.has(m.id)).map(m=>m.id)};
+}
+function dureeFrameV21(fps,hold){
+  return Math.max(1,hold||1)/Math.max(1,fps||12);
+}
+function tempsFrameV21(index,fps,hold){
+  return Math.max(0,index||0)*dureeFrameV21(fps,hold);
+}
+function frameAuTempsV21(t,fps,hold,nombre){
+  if(!nombre)return 0;
+  return clamp(Math.floor(Math.max(0,t||0)/dureeFrameV21(fps,hold)),
+    0,nombre-1);
+}
+
+/* ---------- [V21-1] identité stable + galerie sans doublon ---------- */
+const sigPriseOrigV21=sigPrise;
+sigPrise=function(p){
+  return p?(p.sigEdition||sigPriseOrigV21(p)):'';
+};
+function assurerIdMediaV21(p,legacy){
+  if(!p)return p;
+  if(!p.idMedia)p.idMedia='m-'+Date.now().toString(36)+'-'+
+    Math.random().toString(36).slice(2,9);
+  if(!p.sigEdition)p.sigEdition=legacy?sigPriseOrigV21(p):p.idMedia;
+  return p;
+}
+const sauverPrisesOrigV21=sauverPrises;
+sauverPrises=function(){
+  idbPut('prises','tout',prises.map(p=>({b:p.b,court:p.court,
+    orig:p.orig||null,court0:p.court0||null,d:p.d||0,od:p.od||0,
+    a:p.a||0,z:p.z||0,ok:!!p.ok,sel:!!p.sel,fav:!!p.fav,
+    date:p.date||null,thumb:p.thumb||null,
+    canvasBlanc:!!p.canvasBlanc,exporteAuto:!!p.exporteAuto,
+    nom:p.nom||null,idMedia:p.idMedia||null,
+    sigEdition:p.sigEdition||null,
+    _tempEdition:!!p._tempEdition,_sigEdition:p._sigEdition||null})));
+};
+async function migrerSignaturesV21(carte){
+  if(!carte||!Object.keys(carte).length)return;
+  const cles=['enCours','secours','pointRetour','autosave1','autosave2',
+    'autosave3'];
+  for(const cle of cles){
+    try{
+      const rec=await idbGet('edition',cle);
+      if(rec&&carte[rec.sig]){rec.sig=carte[rec.sig];
+        await idbPut('edition',cle,rec)}
+    }catch(e){}
+  }
+  try{
+    const snap=JSON.parse(localStorage.getItem(CLE_INTERFACE)||'null');
+    if(snap&&carte[snap.sig]){snap.sig=carte[snap.sig];
+      localStorage.setItem(CLE_INTERFACE,JSON.stringify(snap))}
+  }catch(e){}
+  try{
+    const page=JSON.parse(localStorage.getItem('toile-page-v21')||'null');
+    if(page&&carte[page.sig]){page.sig=carte[page.sig];
+      localStorage.setItem('toile-page-v21',JSON.stringify(page))}
+  }catch(e){}
+}
+function dedoublonnerGalerieV21(){
+  if(!prises.length)return 0;
+  prises.forEach(p=>assurerIdMediaV21(p,true));
+  const metas=prises.map((p,n)=>({id:n,idMedia:p.idMedia,
+    bSize:p.b?p.b.size:0,bType:p.b?p.b.type:'',date:p.date||0,
+    origSize:p.orig?p.orig.size:0,origType:p.orig?p.orig.type:''}));
+  const plan=planDedoublonnageV21(metas);
+  if(!plan.supprimer.length)return 0;
+  const carteSig={};
+  for(const f of plan.fusionner){
+    const de=prises[f.de],vers=prises[f.vers];
+    if(!de||!vers||de===vers)continue;
+    const ancienOrig=vers.orig||null;
+    if(de.orig){vers.orig=de.orig;vers.od=de.od||vers.od}
+    else if(!ancienOrig&&vers.b!==de.b){vers.orig=vers.b;vers.od=vers.d}
+    vers.b=de.b;vers.d=de.d||vers.d;vers.thumb=de.thumb||vers.thumb;
+    vers.fav=vers.fav||de.fav;vers.sel=vers.sel||de.sel;
+    vers.ok=de.ok;vers.canvasBlanc=vers.canvasBlanc||de.canvasBlanc;
+    vers.court=null;vers._tempEdition=false;vers._sigEdition=null;
+    if(de.sigEdition)carteSig[de.sigEdition]=vers.sigEdition;
+    const ancienne=sigPriseOrigV21(de);
+    if(ancienne)carteSig[ancienne]=vers.sigEdition;
+    if(src&&src.p===de){src.p=vers;src.index=f.vers}
+    if(i===f.de)i=f.vers;
+    try{URL.revokeObjectURL(vers.url)}catch(e){}
+    vers.url=URL.createObjectURL(vers.b);
+    genererThumb(vers);
+  }
+  const aSupprimer=new Set(plan.supprimer);
+  prises=prises.filter((p,n)=>{
+    if(!aSupprimer.has(n))return true;
+    try{URL.revokeObjectURL(p.url)}catch(e){}
+    return false;
+  });
+  if(src&&src.p)src.index=prises.indexOf(src.p);
+  if(i>=prises.length)i=Math.max(0,prises.length-1);
+  migrerSignaturesV21(carteSig);
+  sauverPrises();
+  return plan.supprimer.length;
+}
+const chargerPrisesOrigV21=chargerPrises;
+chargerPrises=async function(){
+  const res=await chargerPrisesOrigV21();
+  prises.forEach(p=>assurerIdMediaV21(p,true));
+  const n=dedoublonnerGalerieV21();
+  if(n)info(n+' doublon'+(n>1?'s':'')+' de galerie fusionné'+
+    (n>1?'s':'')+' dans le même média');
+  return res;
+};
+function mettreAJourMemeMediaV21(b,duree,silencieux){
+  if(!src||!src.p||!b)return null;
+  const p=assurerIdMediaV21(src.p,true);
+  if(!p.orig){p.orig=p.b;p.od=p.d||null}
+  try{URL.revokeObjectURL(p.url)}catch(e){}
+  p.b=b;if(duree)p.d=duree;
+  p.court=null;p.thumb=null;p.ok=false;
+  p._tempEdition=false;p._sigEdition=null;
+  p.url=URL.createObjectURL(b);
+  const idx=prises.indexOf(p);
+  if(idx>0){prises.splice(idx,1);prises.unshift(p)}
+  src.p=p;src.index=0;
+  genererThumb(p);sauverPrises();
+  if(typeof majPcMedias==='function')majPcMedias();
+  if(typeof majBandeauStockage==='function')majBandeauStockage();
+  if(!silencieux)info('Même média mis à jour dans la galerie, aucun doublon');
+  return p;
+}
+let ouvertureManuelleV21Jusqua=0,nouveauMediaV21Jusqua=0;
+document.addEventListener('click',e=>{
+  const b=e.target.closest&&e.target.closest('button');
+  if(!b)return;
+  if(b.id==='modif'||b.classList.contains('pcMedia'))
+    ouvertureManuelleV21Jusqua=Date.now()+10000;
+  if(b.textContent.trim()==='Importer projet .toile'){
+    ouvertureManuelleV21Jusqua=Date.now()+300000;
+    nouveauMediaV21Jusqua=Date.now()+300000;
+  }
+},true);
+const ajouterOrigV21=ajouter;
+ajouter=function(b,court,d){
+  if(Date.now()<nouveauMediaV21Jusqua){
+    nouveauMediaV21Jusqua=0;
+    ajouterOrigV21(b,court,d);
+    if(prises[0])assurerIdMediaV21(prises[0],false);
+    return;
+  }
+  if(doitMettreAJourMemeMediaV21({editeurOuvert,
+      srcExiste:!!(src&&src.p),estFichier:b instanceof File,
+      court:!!court,fileEnCours:!!fileEnCours})){
+    mettreAJourMemeMediaV21(b,d,false);
+    return;
+  }
+  ajouterOrigV21(b,court,d);
+  if(prises[0])assurerIdMediaV21(prises[0],false);
+};
+const appliquerArrierePlanOrigV21=appliquerArrierePlan;
+appliquerArrierePlan=async function(){
+  if(!editeurOuvert||!ED.dirty||versionAppliquee===ED.version)return;
+  const version=ED.version;
+  const res=await exporter({silencieux:true});
+  if(!res)return;
+  versionAppliquee=version;
+  mettreAJourMemeMediaV21(res.b,res.duree,true);
+  sauverPrises();
+};
+
+/* ---------- [V21-2] badge vidéo : juste le temps ---------- */
+function normaliserBadgesV21(){
+  if(!grille)return;
+  [...grille.children].forEach((cellule,n)=>{
+    const p=prises[n];if(!p)return;
+    let badge=cellule.querySelector('.dureeV');
+    const estVideo=p.b&&p.b.type&&p.b.type.startsWith('video/');
+    if(!estVideo){if(badge)badge.remove();return}
+    if(!badge){
+      badge=el('span','dureeV','');
+      badge.style.cssText='position:absolute;left:6px;bottom:6px;'+
+        'background:#000a;color:#fff;font-size:11px;padding:2px 7px;'+
+        'border-radius:9px;pointer-events:none;z-index:3;'+
+        'font-variant-numeric:tabular-nums';
+      cellule.append(badge);
+    }
+    const texte=texteDureeV21(p.d);
+    if(badge.textContent!==texte)badge.textContent=texte;
+    badge.hidden=!texte;
+    if(!p.d&&!cellule._dureeV21){
+      cellule._dureeV21=true;
+      const v=document.createElement('video');
+      v.muted=true;v.playsInline=true;v.preload='metadata';
+      v.onloadedmetadata=()=>{
+        if(Number.isFinite(v.duration)&&v.duration>0){
+          p.d=v.duration;badge.textContent=texteDureeV21(p.d);
+          badge.hidden=false;sauverPrises();
+        }
+        try{URL.revokeObjectURL(v.src)}catch(e){}
+      };
+      v.onerror=()=>{try{URL.revokeObjectURL(v.src)}catch(e){}};
+      v.src=URL.createObjectURL(p.b);
+    }
+  });
+}
+if(grille&&window.MutationObserver){
+  new MutationObserver(()=>normaliserBadgesV21())
+    .observe(grille,{childList:true,subtree:true,characterData:true});
+}
+
+/* ---------- [V21-3] rechargement sur la même page ---------- */
+const CLE_PAGE_V21='toile-page-v21';
+let interactionV21=false,demarrageV21=true;
+addEventListener('pointerdown',()=>{interactionV21=true;demarrageV21=false},
+  {capture:true,once:true});
+addEventListener('keydown',()=>{interactionV21=true;demarrageV21=false},
+  {capture:true,once:true});
+setTimeout(()=>{demarrageV21=false},3000);
+function lirePageV21(){
+  try{
+    const sauve=JSON.parse(localStorage.getItem(CLE_PAGE_V21)||'null');
+    if(sauve&&sauve.page)return sauve;
+  }catch(e){}
+  let etat=null,snap=null;
+  try{etat=lireEtat()}catch(e){}
+  try{snap=JSON.parse(localStorage.getItem(CLE_INTERFACE)||'null')}catch(e){}
+  const choix=(snap&&(!etat||(snap.t||0)>=(etat.t||0)))?
+    {page:snap.ecran,i:snap.index,sig:snap.sig,t:snap.t}:
+    {page:etat&&etat.ecran,i:etat&&etat.i,t:etat&&etat.t};
+  if(choix.page==='plein'||choix.page==='galerie'||
+     choix.page==='edit'||choix.page==='camera')return choix;
+  return{page:'camera',i:0,t:Date.now()};
+}
+function pageActuelleV21(){
+  if(editeurOuvert)return'edit';
+  if(plein&&!plein.hidden)return'plein';
+  const gal=$('galerie');
+  if(gal&&!gal.hidden)return'galerie';
+  return'camera';
+}
+function noterPageV21(page,force){
+  if(demarrageV21&&!interactionV21&&!force)return;
+  const index=src&&src.p?src.index:i;
+  const p=prises[index]||prises[i]||null;
+  const gal=$('galerie');
+  try{localStorage.setItem(CLE_PAGE_V21,JSON.stringify({
+    page:page||pageActuelleV21(),i:index,
+    sig:p?sigPrise(p):null,
+    galerieScroll:gal?gal.scrollTop:0,t:Date.now()}))}catch(e){}
+}
+function indexPageV21(sauve){
+  if(sauve&&sauve.sig){
+    const n=prises.findIndex(p=>sigPrise(p)===sauve.sig);
+    if(n>=0)return n;
+  }
+  return clamp((sauve&&sauve.i)||0,0,Math.max(0,prises.length-1));
+}
+function afficherPageV21(sauve){
+  const decision=pageAuRechargementV21(sauve);
+  if(decision.page==='galerie'){
+    galerie();
+    const gal=$('galerie');
+    if(gal&&sauve.galerieScroll)
+      requestAnimationFrame(()=>{gal.scrollTop=sauve.galerieScroll});
+  }else if(decision.page==='plein'&&prises.length){
+    voir(indexPageV21(sauve));
+  }else if(decision.page==='camera'){
+    fermerGalerie();ecran='camera';
+  }
+  return decision;
+}
+const galerieOrigV21=galerie;
+galerie=function(){
+  dedoublonnerGalerieV21();
+  galerieOrigV21();
+  normaliserBadgesV21();
+  noterPageV21('galerie');
+};
+const voirOrigV21=voir;
+voir=function(n){
+  const sauve=lirePageV21();
+  if(demarrageV21&&!interactionV21&&sauve.page!=='plein'&&
+     sauve.page!=='edit'){
+    afficherPageV21(sauve);
+    return;
+  }
+  if(demarrageV21&&!interactionV21&&sauve.page==='plein'&&prises.length)
+    n=indexPageV21(sauve);
+  voirOrigV21(n);
+  noterPageV21('plein');
+};
+const fermerGalerieOrigV21=fermerGalerie;
+fermerGalerie=function(){
+  fermerGalerieOrigV21();
+  noterPageV21('camera');
+};
+const ouvrirEditeurOrigV21=ouvrirEditeur;
+ouvrirEditeur=async function(index,etatRestaure){
+  const sauve=lirePageV21();
+  if((etatRestaure||!interactionV21)&&
+     Date.now()>=ouvertureManuelleV21Jusqua&&sauve.page!=='edit'){
+    editionEnAttente={etat:etatRestaure,
+      sig:prises[index]?sigPrise(prises[index]):sauve.sig};
+    afficherPageV21(sauve);
+    return;
+  }
+  const res=await ouvrirEditeurOrigV21(index,etatRestaure);
+  if(editeurOuvert)noterPageV21('edit',true);
+  return res;
+};
+const fermerEditeurOrigV21=fermerEditeur;
+fermerEditeur=function(){
+  fermerEditeurOrigV21();
+  noterPageV21('plein');
+};
+addEventListener('pagehide',()=>noterPageV21(pageActuelleV21(),true));
+addEventListener('beforeunload',()=>noterPageV21(pageActuelleV21(),true));
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden')
+    noterPageV21(pageActuelleV21(),true);
+});
+
+/* ---------- [SECTION-ANIMATION] [V21-4] dessin 2D ---------- */
+function animationDefautV21(){
+  return{fps:12,hold:1,boucle:true,frame:0};
+}
+const migrerEDOrigV21=migrerED;
+migrerED=function(e){
+  e=e||ED;
+  migrerEDOrigV21(e);
+  e.animation=Object.assign(animationDefautV21(),e.animation||{});
+  e.animation.fps=clamp(e.animation.fps||12,1,30);
+  e.animation.hold=clamp(Math.round(e.animation.hold||1),1,3);
+  if(!e.creation)e.creation={};
+  e.creation.pelureFps=e.animation.fps/e.animation.hold;
+};
+function framesV21(){
+  return ED.layers.filter(l=>l.animFrame)
+    .sort((a,b)=>((a.frameIndex||0)-(b.frameIndex||0))||
+      ((a.t0||0)-(b.t0||0)));
+}
+function nombreFramesV21(){
+  const f=framesV21();
+  return f.length?Math.max(...f.map(l=>l.frameIndex||0))+1:0;
+}
+function frameLayersV21(index){
+  return framesV21().filter(l=>(l.frameIndex||0)===index);
+}
+function frameCouranteV21(){
+  const liste=frameLayersV21(ED.animation.frame||0);
+  return liste[liste.length-1]||null;
+}
+function retimerFramesV21(){
+  if(!ED.animation)ED.animation=animationDefautV21();
+  const fps=ED.animation.fps,hold=ED.animation.hold;
+  const duree=dureeFrameV21(fps,hold);
+  for(const l of framesV21()){
+    l.t0=tempsFrameV21(l.frameIndex||0,fps,hold);
+    l.dureeBloc=duree;
+    if(l.piste==null)l.piste=2;
+    l.texte='Image '+((l.frameIndex||0)+1);
+  }
+  const totale=nombreFramesV21()*duree;
+  if(totale>0){
+    for(const c of clipsInit()){
+      if(c.principal&&src&&!src.video&&
+         (c.dureeBloc||3)<totale)c.dureeBloc=totale;
+    }
+    const blanc=ED.layers.find(l=>l.type==='canvasBlanc');
+    if(blanc&&(blanc.dureeBloc||0)<totale)blanc.dureeBloc=totale;
+  }
+  if(!ED.creation)ED.creation={};
+  ED.creation.pelureFps=fps/hold;
+  return totale;
+}
+function selectionnerFrameV21(index,aller){
+  const nombre=nombreFramesV21();
+  if(!nombre){info('Aucune image : touche + Image vide pour commencer');
+    return null}
+  index=clamp(Math.round(index||0),0,nombre-1);
+  ED.animation.frame=index;
+  const couches=frameLayersV21(index);
+  const l=couches[couches.length-1]||null;
+  if(l){
+    ED.selId=l.id;ED.selBloc=l.id;ED.clipSel=null;ED.selBlocs=[];
+    if(l.type==='trace')traceSessionId=l.id;
+  }
+  retimerFramesV21();
+  if(aller!==false)
+    allerTemps(tempsFrameV21(index,ED.animation.fps,
+      ED.animation.hold)+0.001);
+  demanderRendu();
+  return l;
+}
+function nouvelleFrameTraceV21(index){
+  return{id:nouvelId(),type:'trace',traits:[],piste:2,
+    animFrame:true,frameIndex:index,
+    t0:tempsFrameV21(index,ED.animation.fps,ED.animation.hold),
+    dureeBloc:dureeFrameV21(ED.animation.fps,ED.animation.hold),
+    texte:'Image '+(index+1),visible:true};
+}
+function insererFrameV21(couche,apresIndex){
+  const cible=clamp((apresIndex==null?nombreFramesV21()-1:apresIndex)+1,
+    0,nombreFramesV21());
+  avantModif();
+  for(const l of framesV21())
+    if((l.frameIndex||0)>=cible)l.frameIndex=(l.frameIndex||0)+1;
+  couche.frameIndex=cible;couche.animFrame=true;
+  ED.layers.push(couche);
+  retimerFramesV21();
+  selectionnerFrameV21(cible,true);
+  apresModif();afficherPanneau();
+  return couche;
+}
+function creerFrameVideV21(){
+  const apres=nombreFramesV21()?ED.animation.frame:-1;
+  const l=insererFrameV21(nouvelleFrameTraceV21(apres+1),apres);
+  info('Image '+(l.frameIndex+1)+' vide : dessine directement sur le média');
+  return l;
+}
+function dupliquerFrameV21(){
+  const source=frameLayersV21(ED.animation.frame||0);
+  if(!source.length){info('Aucune image à dupliquer');return}
+  const cible=(ED.animation.frame||0)+1;
+  avantModif();
+  for(const l of framesV21())
+    if((l.frameIndex||0)>=cible)l.frameIndex=(l.frameIndex||0)+1;
+  for(const l of source){
+    const copie=cloneEtat(l);
+    copie.id=nouvelId();copie.frameIndex=cible;copie.animFrame=true;
+    if(copie.traits)for(const t of copie.traits)t.id=nouvelId();
+    ED.layers.push(copie);
+    if(copie.type==='import')chargerImport(copie);
+  }
+  retimerFramesV21();selectionnerFrameV21(cible,true);
+  apresModif();afficherPanneau();
+  info('Image dupliquée : modifie la copie, l’originale reste intacte');
+}
+function supprimerFrameV21(){
+  const index=ED.animation.frame||0;
+  const couches=frameLayersV21(index);
+  if(!couches.length){info('Aucune image à supprimer');return}
+  avantModif();
+  ED.layers=ED.layers.filter(l=>!couches.includes(l));
+  for(const l of framesV21())
+    if((l.frameIndex||0)>index)l.frameIndex=(l.frameIndex||0)-1;
+  retimerFramesV21();
+  const nombre=nombreFramesV21();
+  if(nombre)selectionnerFrameV21(Math.min(index,nombre-1),true);
+  else{ED.animation.frame=0;ED.selId=null;ED.selBloc=null}
+  apresModif();afficherPanneau();
+  info('Image '+(index+1)+' supprimée');
+}
+function convertirTracesV21(){
+  const traces=ED.layers.filter(l=>l.type==='trace'&&!l.animFrame)
+    .sort((a,b)=>(a.t0||0)-(b.t0||0));
+  if(!traces.length){
+    info('Aucun tracé à convertir : dessine ou ajoute une image vide');
+    return;
+  }
+  avantModif();
+  let index=nombreFramesV21();
+  for(const l of traces){
+    l.animFrame=true;l.frameIndex=index++;l.anim=false;
+    if(l.piste==null)l.piste=2;
+  }
+  retimerFramesV21();selectionnerFrameV21(0,true);
+  apresModif();afficherPanneau();
+  info(traces.length+' tracé'+(traces.length>1?'s':'')+
+    ' converti'+(traces.length>1?'s':'')+' en images d’animation');
+}
+function importerImageFrameV21(){
+  choisirFichier('image/*',f=>{
+    const l={id:nouvelId(),type:'import',blob:f,video:false,
+      x:.5,y:.5,w:.9,rot:0,opacite:1,piste:2,
+      animFrame:true,frameIndex:0,t0:0,dureeBloc:1,visible:true};
+    chargerImport(l);
+    insererFrameV21(l,nombreFramesV21()?ED.animation.frame:-1);
+    info('Image importée comme frame : dessine par-dessus si tu veux');
+  });
+}
+function reglerAnimationV21(fps,hold){
+  avantModif();
+  if(fps!=null)ED.animation.fps=clamp(Math.round(fps),1,30);
+  if(hold!=null)ED.animation.hold=clamp(Math.round(hold),1,3);
+  retimerFramesV21();
+  selectionnerFrameV21(ED.animation.frame||0,true);
+  apresModif();afficherPanneau();
+}
+let boucleAnimationV21=null;
+function surveillerBoucleV21(){
+  if(boucleAnimationV21)return;
+  boucleAnimationV21=setInterval(()=>{
+    if(!editeurOuvert||ED.onglet!=='animation'||!ED.playing||
+       !ED.animation||!ED.animation.boucle)return;
+    const totale=nombreFramesV21()*
+      dureeFrameV21(ED.animation.fps,ED.animation.hold);
+    if(totale>0&&(ED.playhead||0)>=totale-0.015){
+      allerTemps(0.001);
+      if(!ED.playing)lectureMontage(true);
+    }
+    const nombre=nombreFramesV21();
+    if(nombre){
+      const index=frameAuTempsV21(ED.playhead||0,ED.animation.fps,
+        ED.animation.hold,nombre);
+      if(index!==ED.animation.frame){
+        ED.animation.frame=index;
+        document.querySelectorAll('.frameV21').forEach((b,n)=>
+          b.classList.toggle('on',n===index));
+      }
+    }
+  },40);
+}
+function injecterPanneauAnimationV21(){
+  if(!ED.animation)ED.animation=animationDefautV21();
+  retimerFramesV21();surveillerBoucleV21();
+  const ancien=document.getElementById('panneauAnimationV21');
+  if(ancien)ancien.remove();
+  const section=el('div');section.id='panneauAnimationV21';
+  const nombre=nombreFramesV21();
+  const index=clamp(ED.animation.frame||0,0,Math.max(0,nombre-1));
+  ED.animation.frame=index;
+  const fps=ED.animation.fps,hold=ED.animation.hold;
+  const totale=nombre*dureeFrameV21(fps,hold);
+  section.append(el('div','titrePanneau','Animation 2D'));
+  const infoAnim=el('div','animInfoV21');
+  infoAnim.innerHTML=nombre?
+    '<b>Image '+(index+1)+' / '+nombre+'</b> · '+fps+' FPS · maintien '+
+    hold+' · durée '+totale.toFixed(2).replace('.',',')+' s<br>'+
+    'Dessine sur le média. Pelure d’oignon = fantômes avant/après, '+
+    'aperçu seulement, jamais exportée.':
+    '<b>Aucune image pour le moment.</b> Touche + Image vide, '+
+    'puis dessine directement sur le média.';
+  section.append(infoAnim);
+  const strip=el('div','frameStripV21');
+  strip.setAttribute('aria-label','Timeline dessin, images d’animation');
+  for(let n=0;n<nombre;n++){
+    const couches=frameLayersV21(n);
+    const remplie=couches.some(l=>
+      (l.type==='trace'&&l.traits&&l.traits.length)||
+      l.type==='import'||l.type==='forme'||l.type==='texte');
+    const b=el('button','frameV21'+(n===index?' on':'')+
+      (remplie?'':' vide'));
+    b.innerHTML='<b>'+(n+1)+'</b><span>'+
+      (remplie?'dessinée':'vide')+'</span>';
+    b.title=tcTexte(tempsFrameV21(n,fps,hold));
+    b.setAttribute('aria-label','Aller à l’image '+(n+1)+
+      (remplie?', dessinée':', vide'));
+    b.onclick=()=>{selectionnerFrameV21(n,true);afficherPanneau()};
+    strip.append(b);
+  }
+  const plus=el('button','framePlusV21','+');
+  plus.title=tcTexte(tempsFrameV21(nombre,fps,hold));
+  plus.setAttribute('aria-label','Ajouter une image vide après l’image courante');
+  plus.onclick=()=>creerFrameVideV21();
+  strip.append(plus);
+  section.append(strip);
+  requestAnimationFrame(()=>{
+    const actif=strip.querySelector('.frameV21.on');
+    if(actif)actif.scrollIntoView({block:'nearest',inline:'center'});
+  });
+  const boutonNav=(texte,cible,fn)=>{
+    const b=btn(texte,fn);
+    b.title=tcTexte(tempsFrameV21(cible,fps,hold));
+    return b;
+  };
+  const lecture=btn(ED.playing?'Pause':'Lecture',()=>{
+    if(!nombre){info('Ajoute une image avant de lire l’animation');return}
+    if(!ED.playing&&((ED.playhead||0)<0||(ED.playhead||0)>=totale))
+      allerTemps(tempsFrameV21(index,fps,hold)+0.001);
+    lectureMontage(!ED.playing);
+    setTimeout(afficherPanneau,60);
+  });
+  lecture.title='▶';lecture.setAttribute('aria-label',
+    ED.playing?'Mettre l’animation en pause':'Lire l’animation');
+  section.append(rangee(
+    boutonNav('Début',0,()=>{selectionnerFrameV21(0,true);
+      afficherPanneau()}),
+    boutonNav('Image −',Math.max(0,index-1),()=>{
+      selectionnerFrameV21(index-1,true);afficherPanneau()}),
+    lecture,
+    boutonNav('Image +',Math.min(Math.max(0,nombre-1),index+1),()=>{
+      selectionnerFrameV21(index+1,true);afficherPanneau()}),
+    boutonNav('Fin',Math.max(0,nombre-1),()=>{
+      selectionnerFrameV21(nombre-1,true);afficherPanneau()})));
+  const dup=btn('Dupliquer',dupliquerFrameV21);
+  dup.title=tcTexte(tempsFrameV21(index+1,fps,hold));
+  const creer=btn('+ Image vide',creerFrameVideV21);
+  creer.title=tcTexte(tempsFrameV21(nombre?index+1:0,fps,hold));
+  const supprimer=btn('Supprimer',supprimerFrameV21);
+  supprimer.title=tcTexte(tempsFrameV21(
+    Math.max(0,Math.min(index,nombre-2)),fps,hold));
+  section.append(rangee(creer,dup,supprimer));
+  const importerFrame=btn('Importer une image',importerImageFrameV21);
+  importerFrame.title=tcTexte(tempsFrameV21(nombre?index+1:0,fps,hold));
+  const convertir=btn('Convertir mes tracés',convertirTracesV21);
+  convertir.title=tcTexte(0);
+  section.append(rangee(importerFrame,convertir,
+    btn('Dessiner',()=>{
+      ED.onglet='tracer';afficherPanneau();
+      info('Choisis ton pinceau, puis reviens dans Animation pour les images');
+    })));
+  section.append(el('div','titrePanneau','Cadence'));
+  section.append(rangee(...[6,8,12,15,24,30].map(v=>{
+    const b=btn(v+' FPS',()=>reglerAnimationV21(v,null),fps===v);
+    b.title=tcTexte(tempsFrameV21(index,v,hold));
+    b.setAttribute('aria-label','Régler l’animation à '+v+
+      ' images par seconde');
+    return b;
+  })));
+  const jaugeFps=curseur('FPS',fps,1,30,1,v=>{
+    ED.animation.fps=clamp(Math.round(v),1,30);
+    retimerFramesV21();
+    selectionnerFrameV21(ED.animation.frame||0,true);
+    demanderRendu();
+  },v=>Math.round(v)+' FPS',12);
+  jaugeFps._input.addEventListener('change',()=>afficherPanneau());
+  section.append(jaugeFps);
+  section.append(rangee(etiquette('Maintien'),
+    ...[1,2,3].map(v=>{
+      const b=btn(v===1?'1 image':'même image ×'+v,
+        ()=>reglerAnimationV21(null,v),hold===v);
+      b.title=tcTexte(tempsFrameV21(index,fps,v));
+      b.setAttribute('aria-label','Maintenir chaque image '+v+' fois');
+      return b;
+    })));
+  section.append(rangee(
+    btn('Boucle',()=>{avantModif();
+      ED.animation.boucle=!ED.animation.boucle;
+      apresModif();afficherPanneau();
+      info(ED.animation.boucle?'Lecture en boucle activée':
+        'Lecture en boucle désactivée')},!!ED.animation.boucle),
+    btn('Pelure d’oignon',()=>{avantModif();
+      ED.creation.pelure=!ED.creation.pelure;
+      ED.creation.pelureFps=fps/hold;
+      apresModif();afficherPanneau();demanderRendu();
+      info(ED.creation.pelure?
+        'Pelure d’oignon activée : rouge avant, vert après':
+        'Pelure d’oignon désactivée')},!!ED.creation.pelure)));
+  section.append(curseur('Fantômes',ED.creation.pelureImages||1,1,3,1,
+    v=>{ED.creation.pelureImages=Math.round(v);demanderRendu()},
+    v=>Math.round(v)+' avant/après',1));
+  section.append(curseur('Opacité fantômes',
+    ED.creation.pelureOpacite==null?35:ED.creation.pelureOpacite,
+    5,80,1,v=>{ED.creation.pelureOpacite=Math.round(v);demanderRendu()},
+    v=>Math.round(v)+' %',35));
+  const note=el('div','animInfoV21',
+    'Chaque image est aussi un bloc dans Edit > timeline : '+
+    'déplaçable, rognable et exportée avec le montage.');
+  section.append(note);
+  const poignee=edPanneau.firstElementChild;
+  if(poignee&&poignee.classList.contains('poigneePanneau'))
+    poignee.after(section);
+  else edPanneau.prepend(section);
+}
+/* Catégorie visible téléphone + onglet PC */
+if(!MODES_V17.some(m=>m[0]==='animation')){
+  MODES_V17.splice(3,0,['animation','Animation',
+    'M4 5h16v14H4zM4 9h16M4 15h16M8 5v14M16 5v14',
+    ['animation','tracer','formes','texte']]);
+}
+if(!ONGLETS.some(o=>o[0]==='animation'))
+  ONGLETS.push(['animation','Animation',
+    'M4 5h16v14H4zM4 9h16M4 15h16M8 5v14M16 5v14']);
+let btnAnimationV21=edOnglets.querySelector('[data-onglet="animation"]');
+if(!btnAnimationV21){
+  btnAnimationV21=el('button',null,
+    icone('M4 5h16v14H4zM4 9h16M4 15h16M8 5v14M16 5v14')+
+    '<span>Animation</span>');
+  btnAnimationV21.dataset.onglet='animation';
+  btnAnimationV21.title='Animation dessin 2D, image par image';
+  btnAnimationV21.setAttribute('aria-label',
+    'Animation dessin 2D, image par image');
+  btnAnimationV21.onclick=()=>{
+    sauverEdition();
+    ED.onglet='animation';
+    NAV17().mode='animation';
+    afficherPanneau();
+  };
+  const tracerBtn=edOnglets.querySelector('[data-onglet="tracer"]');
+  if(tracerBtn)tracerBtn.after(btnAnimationV21);
+  else edOnglets.append(btnAnimationV21);
+}
+function majOngletAnimationV21(){
+  edOnglets.querySelectorAll('button').forEach(b=>
+    b.classList.toggle('on',b.dataset.onglet===ED.onglet));
+  if(ED.onglet==='animation'){
+    outilTitre.hidden=false;
+    outilTitre.textContent='Animation';
+    btnCalques.style.display='';
+  }
+}
+const afficherPanneauOrigV21=afficherPanneau;
+afficherPanneau=function(){
+  if(ED.onglet!=='animation'){
+    afficherPanneauOrigV21();
+    majOngletAnimationV21();
+    return;
+  }
+  ED.onglet='tracer';
+  try{afficherPanneauOrigV21()}finally{ED.onglet='animation'}
+  NAV17().mode='animation';
+  construireModesV17();
+  injecterPanneauAnimationV21();
+  majOngletAnimationV21();
+};
+/* Dessiner directement dans la frame courante */
+let dessinAnimationV21=false;
+edSurcouche.addEventListener('pointerdown',e=>{
+  if(!editeurOuvert||ED.onglet!=='animation'||pipetteMode)return;
+  if(ED.creation&&ED.creation.rejetPaume&&e.pointerType==='touch'){
+    e.preventDefault();e.stopPropagation();
+    info('Rejet de paume actif : dessine au stylet ou désactive-le dans Tracer');
+    return;
+  }
+  if(!nombreFramesV21()){
+    const l=nouvelleFrameTraceV21(0);
+    avantModif();ED.layers.push(l);retimerFramesV21();
+    ED.animation.frame=0;ED.selId=l.id;ED.selBloc=l.id;
+    traceSessionId=l.id;apresModif();
+  }else{
+    selectionnerFrameV21(ED.animation.frame||0,false);
+    const couches=frameLayersV21(ED.animation.frame||0);
+    let trace=couches.filter(l=>l.type==='trace').pop();
+    if(!trace){
+      trace=nouvelleFrameTraceV21(ED.animation.frame||0);
+      trace.piste=1;
+      avantModif();ED.layers.push(trace);retimerFramesV21();apresModif();
+    }else{
+      const idx=ED.layers.indexOf(trace);
+      if(idx>=0&&idx<ED.layers.length-1){
+        ED.layers.splice(idx,1);ED.layers.push(trace);
+      }
+    }
+    ED.selId=trace.id;ED.selBloc=trace.id;traceSessionId=trace.id;
+  }
+  ED.onglet='tracer';
+  dessinAnimationV21=true;
+},true);
+const finirDessinAnimationV21=()=>{
+  if(!dessinAnimationV21)return;
+  dessinAnimationV21=false;
+  ED.onglet='animation';
+  setTimeout(()=>{if(editeurOuvert&&ED.onglet==='animation')
+    afficherPanneau()},0);
+};
+edSurcouche.addEventListener('pointerup',finirDessinAnimationV21);
+edSurcouche.addEventListener('pointercancel',finirDessinAnimationV21);
+/* Réinitialiser seulement l’animation */
+const reinitOrigV21=btnReinit.onclick;
+btnReinit.onclick=()=>{
+  if(ED.onglet!=='animation'){reinitOrigV21();return}
+  if(!confirm('Réinitialiser seulement l’animation ? '+
+      'Les images dessinées seront retirées, le reste du montage reste.'))
+    return;
+  avantModif();
+  ED.layers=ED.layers.filter(l=>!l.animFrame);
+  ED.animation=animationDefautV21();
+  if(ED.creation)ED.creation.pelure=false;
+  ED.selId=null;ED.selBloc=null;
+  apresModif();afficherPanneau();
+  info('Animation réinitialisée, montage conservé');
+};
+document.addEventListener('click',e=>{
+  const b=e.target.closest&&
+    e.target.closest('#navModesV17 button[data-mode="animation"]');
+  if(!b||!editeurOuvert)return;
+  e.preventDefault();e.stopPropagation();
+  NAV17().mode='animation';ED.onglet='animation';pipetteMode=null;
+  sauverEdition();afficherPanneau();demanderRendu();
+  info('Catégorie Animation : images, FPS, maintien et pelure d’oignon');
+},true);
+construireModesV17();
+normaliserBadgesV21();
+
+window.__toileV21={texteDureeV21,pageAuRechargementV21,
+ doitMettreAJourMemeMediaV21,planDedoublonnageV21,dureeFrameV21,
+ tempsFrameV21,frameAuTempsV21,dedoublonnerGalerieV21,
+ normaliserBadgesV21,framesV21,retimerFramesV21};
 })();
 </script>
 </body>
