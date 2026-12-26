@@ -12288,11 +12288,41 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    « plus petit » et rétrécissait l'AR. V58 : échelle de
    correction = 1 toujours, la taille vient de MindAR
    seul ; dx/dy/rotation bornés conservés. Aucune couche
-   lourde rajoutée. Cache-bust ?v=58. */
+   lourde rajoutée. Cache-bust ?v=58.
+   V59 — INCLINAISON ASYMÉTRIQUE (Maharo, vidéo : un sens
+   d'inclinaison passe, l'autre galère à chaque fois).
+   Causes : (1) la borne d'échelle ±1 % rejetait TOUTE la
+   correction en inclinaison (la similarité lit le
+   raccourci d'un axe comme une échelle < 0,99), justement
+   quand l'aide sert ; (2) côté faible = main qui cache un
+   bord + reflet/lumière bleue sur l'écran filmé, ses
+   points tombent et le côté fort domine la correction.
+   V59, sans couche lourde : échelle hors rejet (déjà
+   neutralisée v58), correction modérée bornée au lieu de
+   rejetée (rejet seulement si grossièrement fausse),
+   poids équilibrés par quadrant (le côté faible fiable
+   garde sa voix), fiabilité distances assouplie en
+   perspective, fenêtre Lucas-Kanade réduite en secours
+   côté comprimé. Cache-bust ?v=59.
+   V61 — AR PLUS GRAND QUE LE TABLEAU (Maharo : rendre
+   l'AR plus grand que la taille du tableau pour bien le
+   cacher même en changeant de perspective). Marge de
+   couverture x1,15 centrée sur le tableau (7,5 % de marge
+   de chaque côté en largeur comme en hauteur) : plans
+   calques fleurs + ombres élargis en géométrie (1,15 x
+   0,606), plan vidéo Artivive opaque élargi (1,15 x
+   0,606), groupe du tableau d'origine à l'échelle
+   1,15/1,15/1 (profondeur inchangée). Tracking de base
+   v57-v59 et ratio v60 inchangés : seule la taille des
+   calques change, centre et pose identiques. Contrepartie
+   assumée : les éléments peints et leurs calques ne sont
+   plus superposés au pixel près vers les bords (décalage
+   proportionnel jusqu'à ~7,5 % au bord), c'est le prix de
+   la couverture. Cache-bust ?v=61. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=58';
+  const V = '?v=61';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12317,7 +12347,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v58 : démarrage…';
+  bandeau.textContent = 'AR v61 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12370,8 +12400,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       '; easing: easeInOutSine');
     const ombre = document.createElement('a-plane');
     ombre.setAttribute('src', src);
-    ombre.setAttribute('width', '1.006');
-    ombre.setAttribute('height', '0.530');
+    /* [V61] Marge couverture x1,15 : ombre et calque plus
+       grands que le tableau, centrés, pour le cacher même
+       en perspective. */
+    ombre.setAttribute('width', '1.1569');
+    ombre.setAttribute('height', '0.6095');
     ombre.setAttribute('position', '-0.007 -0.009 -0.025');
     ombre.setAttribute('material',
       'shader: flat; transparent: true; opacity: 0.26; color: #1a1210; ' +
@@ -12379,8 +12412,8 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     groupeCalque.appendChild(ombre);
     const plan = document.createElement('a-plane');
     plan.setAttribute('src', src);
-    plan.setAttribute('width', '1');
-    plan.setAttribute('height', '0.527');
+    plan.setAttribute('width', '1.15'); /* [V61] x1,15 */
+    plan.setAttribute('height', '0.60605');
     plan.setAttribute('position', '0 0 0');
     plan.setAttribute('material',
       'shader: flat; transparent: true; alphaTest: 0.05; side: double');
@@ -12411,6 +12444,12 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       dire('Tableau d’origine détecté', 3500));
     groupeOrigine = document.createElement('a-entity');
     groupeOrigine.id = 'groupeStableOrigineV31';
+    /* [V61] Même marge couverture x1,15, profondeur (z)
+       inchangée. object3D posé tout de suite pour que la
+       boucle de pose capture cette échelle comme base. */
+    groupeOrigine.setAttribute('scale', '1.15 1.15 1');
+    if (groupeOrigine.object3D)
+      groupeOrigine.object3D.scale.set(1.15, 1.15, 1);
     while (entite0.firstChild) groupeOrigine.appendChild(entite0.firstChild);
     entite0.appendChild(groupeOrigine);
   }
@@ -12518,7 +12557,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v58 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v61 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -12844,7 +12883,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v58 : redémarrage — recherche d’un tableau…');
+    dire('AR v61 : redémarrage — recherche d’un tableau…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12852,7 +12891,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v58 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v61 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12877,11 +12916,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v58 : recherche — vise un tableau (un à la fois)', 6000);
+      dire('AR v61 : recherche — vise un tableau (un à la fois)', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v58 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v61 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12900,7 +12939,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v58 : recherche — vise un tableau (un à la fois)', 6000);
+        dire('AR v61 : recherche — vise un tableau (un à la fois)', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12912,7 +12951,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v58 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v61 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -13824,8 +13863,12 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         : 1;
       const score = Math.exp(-disp * 22) *
         Math.exp(-Math.abs(med - 1) * 6);
-      sortie.push({ score, fiable: disp < 0.06 &&
-        Math.abs(med - 1) < 0.14, mediane: med, dispersion: disp });
+      /* [V59] Seuils assouplis : en inclinaison, les rapports
+         de distances se dispersent (un axe raccourcit) et le
+         côté comprimé perdait tous ses points. Le score
+         continue de pénaliser dispersion et écart. */
+      sortie.push({ score, fiable: disp < 0.09 &&
+        Math.abs(med - 1) < 0.18, mediane: med, dispersion: disp });
     }
     return sortie;
   }
@@ -13862,9 +13905,9 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   }
   /* Lucas-Kanade maison : suit un point d'une image grise à
      l'autre dans une fenêtre, itérations bornées. */
-  function suivrePointLKV44(prev, cur, w, h, x, y) {
+  function suivrePointLKV44(prev, cur, w, h, x, y, rayon) {
     let u = 0, v = 0;
-    const r = 5;
+    const r = rayon || 5; /* [V59] fenêtre réduite en secours */
     for (let iter = 0; iter < 4; iter++) {
       let gxx = 0, gxy = 0, gyy = 0, bx = 0, by = 0, n = 0;
       const cx = Math.round(x + u), cy = Math.round(y + v);
@@ -13883,8 +13926,8 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         }
       }
       const det = gxx * gyy - gxy * gxy;
-      if (n < 30 || Math.abs(det) < 1e-3 ||
-          Math.min(gxx, gyy) < 400) return null;
+      if (n < (r < 5 ? 16 : 30) || Math.abs(det) < 1e-3 ||
+          Math.min(gxx, gyy) < (r < 5 ? 200 : 400)) return null;
       const du = (gyy * bx - gxy * by) / det;
       const dv = (gxx * by - gxy * bx) / det;
       u += du; v += dv;
@@ -14151,8 +14194,13 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
               : [0, 0]);
             ok.push(false); continue;
           }
+          /* [V59] Secours fenêtre réduite : côté comprimé en
+             inclinaison, la texture est écrasée et la grande
+             fenêtre mélange les points voisins. */
           const suivi = suivrePointLKV44(grisPrecV44, grisCurV44,
-            largV44, hautV44, p[0], p[1]);
+            largV44, hautV44, p[0], p[1]) ||
+            suivrePointLKV44(grisPrecV44, grisCurV44,
+              largV44, hautV44, p[0], p[1], 3);
           if (suivi) { observes.push(suivi); ok.push(true); }
           else { observes.push([p[0], p[1]]); ok.push(false); }
         }
@@ -14175,20 +14223,65 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
           t.corr.rotation *= 0.85; t.corr.logEchelle *= 0.85;
           continue;
         }
+        /* [V59] Poids équilibrés par quadrant du tableau :
+           si un côté est caché (main) ou brûlé par un reflet,
+           ses points fiables restants ne sont pas écrasés par
+           le côté fort ; un quadrant dominant est ramené au
+           niveau médian, un quadrant faible fiable (≥3 pts)
+           est relevé au plus ×1,5. */
+        const quadrantsV59 = [0, 0, 0, 0];
+        const comptesV59 = [0, 0, 0, 0];
+        const quadDeV59 = i => {
+          const mp = modele.points[modele.selection[i]];
+          return (mp[0] < 0 ? 0 : 1) + (mp[1] > 0 ? 0 : 2);
+        };
+        poids.forEach((w, i) => {
+          if (w > 0) { quadrantsV59[quadDeV59(i)] += w;
+            comptesV59[quadDeV59(i)]++; }
+        });
+        const totauxV59 = quadrantsV59.filter(t => t > 0)
+          .sort((a, b) => a - b);
+        const medianeQuadV59 = totauxV59.length
+          ? totauxV59[totauxV59.length >> 1] : 0;
+        const poidsEqV59 = poids.map((w, i) => {
+          if (!w || !medianeQuadV59) return w;
+          const q = quadDeV59(i), total = quadrantsV59[q];
+          if (total > medianeQuadV59) {
+            return w * medianeQuadV59 / total;
+          }
+          if (comptesV59[q] >= 3 && total < medianeQuadV59) {
+            return w * Math.min(1.5, medianeQuadV59 / total);
+          }
+          return w;
+        });
+        t.quadrantsV59 = comptesV59;
         const corr = correctionSimilariteV44(
-          prevus.map(p => [p.x, p.y]), observes, poids);
+          prevus.map(p => [p.x, p.y]), observes, poidsEqV59);
         if (!corr) continue;
         /* Bornes strictes : au-delà, c'est un saut MindAR ou un
            faux suivi, on ne corrige pas (MindAR seul). */
         /* [V55] Bornes resserrées : la correction ne doit plus
            pouvoir agrandir/décaler visiblement le calque. */
-        if (Math.hypot(corr.dx, corr.dy) > 8 ||
-            Math.abs(corr.rotation) > 0.02 ||
-            corr.echelle < 0.99 || corr.echelle > 1.01) {
+        /* [V59] L'échelle lue ne rejette plus rien : en
+           inclinaison elle vaut le raccourci d'un axe (< 0,99)
+           et rejetait toute l'aide dans le sens faible.
+           Rejet seulement si grossièrement fausse ; sinon
+           correction bornée à 8 px / 0,02 rad. */
+        if (Math.hypot(corr.dx, corr.dy) > 24 ||
+            Math.abs(corr.rotation) > 0.08) {
+          t.rejetsV59 = (t.rejetsV59 || 0) + 1;
           t.corr.dx *= 0.85; t.corr.dy *= 0.85;
           t.corr.rotation *= 0.85; t.corr.logEchelle *= 0.85;
           continue;
         }
+        const normeCorrV59 = Math.hypot(corr.dx, corr.dy);
+        if (normeCorrV59 > 8) {
+          corr.dx *= 8 / normeCorrV59;
+          corr.dy *= 8 / normeCorrV59;
+          t.bornesV59 = (t.bornesV59 || 0) + 1;
+        }
+        corr.rotation = Math.max(-0.02,
+          Math.min(0.02, corr.rotation));
         /* [V57] Correction distances directe, bornée ci-dessus.
            [V58] Échelle de correction neutralisée : en
            inclinaison, le raccourci d'un seul axe était lu
@@ -14475,6 +14568,24 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     fiables: e.trackerV44 ? e.trackerV44.fiables : 0,
     correction: e.trackerV44 ? { ...e.trackerV44.corr } : null }));
   window.__toileV58 = window.__toileV41;
+  /* [V59] Inclinaison asymétrique : fiables par quadrant
+     (HG, HD, BG, BD), corrections bornées/rejetées. */
+  window.__toileV41.inclinaisonV59 = () =>
+    stabilisationsV41.map(e => ({
+      fiables: e.trackerV44 ? e.trackerV44.fiables : 0,
+      quadrants: e.trackerV44
+        ? (e.trackerV44.quadrantsV59 || null) : null,
+      bornes: e.trackerV44 ? (e.trackerV44.bornesV59 || 0) : 0,
+      rejets: e.trackerV44 ? (e.trackerV44.rejetsV59 || 0) : 0,
+      correction: e.trackerV44 ? { ...e.trackerV44.corr } : null }));
+  window.__toileV59 = window.__toileV41;
+  /* [V61] Couverture : AR x1,15 plus grand que le tableau. */
+  window.__toileV41.couvertureV61 = () => ({
+    facteur: 1.15, margeChaqueCote: '7,5 %',
+    fleurs: '1.15 x 0.60605', video: '1.15 x 0.606214286',
+    origine: 'echelle 1.15 1.15 1',
+    tracking: 'base v57-v59 inchange' });
+  window.__toileV61 = window.__toileV41;
   window.__toileV45 = window.__toileV41;
   window.__toileV44 = window.__toileV41;
   window.__toileV43 = window.__toileV41;
@@ -14732,7 +14843,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=58';
+  const V='?v=61';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
@@ -14762,7 +14873,9 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   /* Plan vidéo directement sous l'ancre, taille exacte du tableau. */
   const plan=document.createElement('a-plane');
   plan.id='planArtiviveV35';
-  plan.setAttribute('width','1');plan.setAttribute('height','0.527142857');
+  /* [V61] Plan vidéo opaque x1,15 : couvre le tableau avec
+     7,5 % de marge de chaque côté, même en perspective. */
+  plan.setAttribute('width','1.15');plan.setAttribute('height','0.606214286');
   plan.setAttribute('position','0 0 0.0015'); /* [V35] quasi à fleur de toile : moins de décalage en angle */
   plan.setAttribute('material','shader: flat; side: double; transparent: false');
   ancre.appendChild(plan);
@@ -14929,6 +15042,100 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 
   majMode();
   window.__toileV35={mode:()=>mode,video:()=>videoOk,vu:()=>vu,pleinEcran:dejaPleinEcran};
+})();
+</script>
+
+<script>
+/* [V60] RATIO NORMAL SANS ÉTIRER (Maharo : vidéos enregistrées
+   un peu étirées en vertical ; ratio normal dans l'appli et
+   l'export). Cause : le dessiner() d'origine dessinait l'image
+   caméra ENTIÈRE dans le rectangle écran portrait
+   (drawImage(v,dx,dy,dw,dh)) sans tenir compte de
+   l'object-fit:cover de l'aperçu : une image 1080x1920 (9:16)
+   forcée dans un écran ~390x844 est étirée en vertical x1,22,
+   et le calque AR (canvas au ratio écran) ne l'était pas :
+   caméra et AR ne se recouvraient plus dans l'export.
+   V60, sans toucher au tracking de base v57-v59 :
+   - aperçu : object-fit:cover centré forcé sur la vidéo caméra
+     ET le canvas AR (échelle uniforme, recadrage, zéro
+     étirement, même si le buffer du canvas diffère de l'écran) ;
+   - export photo/vidéo : dessiner() remplacé dans ce bloc
+     ajouté, source = portion cover visible centrée (exactement
+     ce que montre l'aperçu), échelle uniforme pour la caméra
+     comme pour l'AR, cadre F et taille d'export inchangés
+     (1080x1920 en 9:16, ratio du format choisi). */
+(() => {
+  const styleV60 = document.createElement('style');
+  styleV60.textContent =
+    'body>video{object-fit:cover!important;object-position:50% 50%!important}' +
+    'a-scene canvas{object-fit:cover!important;object-position:50% 50%!important}';
+  document.head.appendChild(styleV60);
+
+  /* [V60-TESTABLE] Portion source visible en object-fit:cover
+     centré : échelle uniforme max(dw/sw,dh/sh), jamais
+     d'étirement, recadrage symétrique. */
+  function cropCoverV60(sw, sh, dw, dh) {
+    if (!(sw > 0 && sh > 0 && dw > 0 && dh > 0))
+      return { sx: 0, sy: 0, sw: Math.max(0, sw), sh: Math.max(0, sh), echelle: 1 };
+    const echelle = Math.max(dw / sw, dh / sh);
+    const vw = dw / echelle, vh = dh / echelle;
+    return { sx: (sw - vw) / 2, sy: (sh - vh) / 2, sw: vw, sh: vh, echelle };
+  }
+
+  /* Même géométrie que le dessiner() d'origine (cadre F,
+     miroir selfie, luminosité, image figée si caméra absente
+     pendant un enregistrement), seule la source change :
+     portion cover visible au lieu de l'image entière étirée.
+     Le zoom (scale CSS uniforme) reste pris en compte via le
+     rectangle affiché, ratio inchangé par le zoom. */
+  function dessinerV60() {
+    const k = toile.width / F.w, s = scene(), v = video();
+    if (rec && !(v && v.readyState >= 2 && v.videoWidth)) return;
+    s.renderer.setClearColor(0x000000, 0);
+    s.renderer.render(s.object3D, s.camera);
+    x.fillStyle = '#000'; x.fillRect(0, 0, toile.width, toile.height);
+    x.save(); if (S.face === 'user') { x.translate(toile.width, 0); x.scale(-1, 1); }
+    const poser = (src, sw, sh) => {
+      const b = src.getBoundingClientRect();
+      if (!(b.width > 0 && b.height > 0 && sw > 0 && sh > 0)) return;
+      const c = cropCoverV60(sw, sh, b.width, b.height);
+      x.drawImage(src, c.sx, c.sy, c.sw, c.sh,
+        (b.left - F.x) * k, (b.top - F.y) * k, b.width * k, b.height * k);
+    };
+    if (v && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0)
+      poser(v, v.videoWidth, v.videoHeight);
+    poser(s.canvas, s.canvas.width, s.canvas.height);
+    x.restore();
+    if (lum) {
+      x.globalCompositeOperation = lum > 0 ? 'screen' : 'source-over';
+      x.fillStyle = lum > 0 ? 'rgba(255,255,255,' + lum + ')' : 'rgba(0,0,0,' + -lum + ')';
+      x.fillRect(0, 0, toile.width, toile.height);
+      x.globalCompositeOperation = 'source-over';
+    }
+  }
+  dessiner = dessinerV60;
+
+  window.__toileV60 = {
+    cropCoverV60,
+    ratioV60: () => {
+      const v = video(), s = scene();
+      const rect = el => { if (!el) return null;
+        const b = el.getBoundingClientRect();
+        return { w: b.width, h: b.height, ratio: b.height ? b.width / b.height : null }; };
+      return {
+        format: S.format,
+        cadre: F ? { w: F.w, h: F.h, ratio: F.w / F.h } : null,
+        export: { w: toile.width, h: toile.height,
+          ratio: toile.height ? toile.width / toile.height : null },
+        camera: v ? { w: v.videoWidth, h: v.videoHeight,
+          ratio: v.videoHeight ? v.videoWidth / v.videoHeight : null,
+          affiche: rect(v) } : null,
+        canvasAR: s && s.canvas ? { w: s.canvas.width, h: s.canvas.height,
+          ratio: s.canvas.height ? s.canvas.width / s.canvas.height : null,
+          affiche: rect(s.canvas) } : null
+      };
+    }
+  };
 })();
 </script>
 </body>
