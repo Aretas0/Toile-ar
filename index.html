@@ -12271,11 +12271,28 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    v55, flou de mouvement v50, interpolation/prédiction
    100/s v45/v46, stabilisation adaptative v41/v43, chien
    de garde v56. Un tableau à la fois (maxTrack 1) conservé.
-   Cache-bust ?v=57. */
+   Cache-bust ?v=57.
+   V58 — PERSPECTIVE INCLINAISON (Maharo, vidéo fin : en
+   inclinant, l'AR ne suit pas la perspective, elle
+   rétrécit). Cause 1 : filtre One Euro revenu en v57 à
+   0,0001/10, très loin des valeurs de base MindAR
+   0,001/1000 : la rotation de pose est filtrée élément
+   par élément, en retard, et l'interpolation linéaire
+   d'une matrice de rotation écrase l'échelle au lieu de
+   raccourcir l'axe incliné (foreshortening remplacé par
+   un rétrécissement uniforme). V58 : valeurs de base
+   MindAR 0,001/1000, pose directe inchangée sinon.
+   Cause 2 : la correction distances appliquait une
+   échelle uniforme ; en inclinaison les distances se
+   raccourcissent sur un seul axe, la similarité lisait
+   « plus petit » et rétrécissait l'AR. V58 : échelle de
+   correction = 1 toujours, la taille vient de MindAR
+   seul ; dx/dy/rotation bornés conservés. Aucune couche
+   lourde rajoutée. Cache-bust ?v=58. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=57';
+  const V = '?v=58';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12300,7 +12317,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v57 : démarrage…';
+  bandeau.textContent = 'AR v58 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12501,7 +12518,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v57 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v58 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -12649,7 +12666,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     /* [V40] Retard cible 5 ms : lissage encore réduit. */
     /* [V41] One Euro modéré : calme au repos, suit en mouvement.
        Le quasi-zéro lissage v40 laissait passer tout le bruit. */
-    filterMinCF: 0.0001, filterBeta: 10, /* [V57] valeurs d'origine */
+    filterMinCF: 0.001, filterBeta: 1000, /* [V58] valeurs de base MindAR : rotation/perspective suivies, pas écrasées */
     warmupTolerance: 5, missTolerance: 10,
     showStats: false, uiLoading: 'yes', uiScanning: 'yes', uiError: 'yes'
   });
@@ -12827,7 +12844,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v57 : redémarrage — recherche d’un tableau…');
+    dire('AR v58 : redémarrage — recherche d’un tableau…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12835,7 +12852,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v57 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v58 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12860,11 +12877,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v57 : recherche — vise un tableau (un à la fois)', 6000);
+      dire('AR v58 : recherche — vise un tableau (un à la fois)', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v57 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v58 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12883,7 +12900,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v57 : recherche — vise un tableau (un à la fois)', 6000);
+        dire('AR v58 : recherche — vise un tableau (un à la fois)', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12895,7 +12912,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v57 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v58 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -14172,11 +14189,15 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
           t.corr.rotation *= 0.85; t.corr.logEchelle *= 0.85;
           continue;
         }
-        /* [V57] Correction distances directe, bornée ci-dessus. */
+        /* [V57] Correction distances directe, bornée ci-dessus.
+           [V58] Échelle de correction neutralisée : en
+           inclinaison, le raccourci d'un seul axe était lu
+           comme un rétrécissement uniforme de l'AR. La
+           taille/perspective vient de la pose MindAR seule. */
         t.corr.dx = corr.dx / largV44;
         t.corr.dy = corr.dy / largV44;
         t.corr.rotation = corr.rotation;
-        t.corr.logEchelle = Math.log(corr.echelle);
+        t.corr.logEchelle = 0;
       }
       const tmp = grisPrecV44;
       grisPrecV44 = grisCurV44;
@@ -14241,7 +14262,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     retardCibleMs: RETARD_CIBLE_MS_V40,
     posesParSeconde: () => posesParSecondeV37,
     modeCamera: () => modeCameraV37,
-    filtre: { filterMinCF: 0.0001, filterBeta: 10,
+    filtre: { filterMinCF: 0.001, filterBeta: 1000,
       warmupTolerance: 5, missTolerance: 10 },
     tracking: '640x360', cibleFps: 120,
     /* [V42] points de suivi compilés dans targets-multi.mind */
@@ -14446,6 +14467,14 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     fiables: e.trackerV44 ? e.trackerV44.fiables : 0,
     correction: e.trackerV44 ? { ...e.trackerV44.corr } : null }));
   window.__toileV57 = window.__toileV41;
+  /* [V58] Perspective inclinaison : filtre base MindAR,
+     échelle correction neutralisée. */
+  window.__toileV41.perspectiveV58 = () => stabilisationsV41.map(e => ({
+    filtre: { filterMinCF: 0.001, filterBeta: 1000 },
+    echelleCorrection: 1,
+    fiables: e.trackerV44 ? e.trackerV44.fiables : 0,
+    correction: e.trackerV44 ? { ...e.trackerV44.corr } : null }));
+  window.__toileV58 = window.__toileV41;
   window.__toileV45 = window.__toileV41;
   window.__toileV44 = window.__toileV41;
   window.__toileV43 = window.__toileV41;
@@ -14703,7 +14732,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=57';
+  const V='?v=58';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
