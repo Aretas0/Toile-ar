@@ -12214,11 +12214,25 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    fluidité 100/s v46 et le flou de mouvement v50, et donne
    à l'échelle et à l'inclinaison un suivi rapide en
    mouvement franc (tau court) sans toucher au repos
-   anti-tremblement. Cache-bust ?v=53. */
+   anti-tremblement. Cache-bust ?v=53.
+   V54 — CONTINUITÉ IMAGE PRÉCÉDENTE (Maharo : dès que le
+   tracking trouve la bonne taille et le bon emplacement, pile
+   comme le tableau, l'image suivante doit poursuivre la
+   logique en comparant à l'image précédente pour éviter les
+   trucs bizarres). Verrou de continuité : 3 poses neuves
+   cohérentes avec la pose affichée (emplacement, inclinaison
+   ET taille) = pose verrouillée pile tableau. Ensuite chaque
+   image est comparée à la précédente PRÉDITE (position +
+   vitesse, angle + vitesse angulaire, taille + vitesse de
+   taille) : écart cohérent = suivi v53 inchangé ; écart
+   bizarre = confiance réduite, vitesse non polluée, pas
+   d'emplacement/angle/taille plafonné près du précédent.
+   Un vrai déplacement confirmé recalage toujours (v48 x4),
+   puis re-verrouillage. Cache-bust ?v=54. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=53';
+  const V = '?v=54';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12243,7 +12257,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v53 : démarrage…';
+  bandeau.textContent = 'AR v54 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12435,7 +12449,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v53 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v54 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -12761,7 +12775,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v53 : redémarrage — recherche d’un tableau…');
+    dire('AR v54 : redémarrage — recherche d’un tableau…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12769,7 +12783,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v53 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v54 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12794,11 +12808,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v53 : recherche — vise un tableau (un à la fois)', 6000);
+      dire('AR v54 : recherche — vise un tableau (un à la fois)', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v53 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v54 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12817,7 +12831,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v53 : recherche — vise un tableau (un à la fois)', 6000);
+        dire('AR v54 : recherche — vise un tableau (un à la fois)', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12829,7 +12843,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v53 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v54 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -13111,6 +13125,51 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const alphaAngle = Math.max(alphaBase || 0,
       alphaTempsV45(dtMs, 90 - 76 * f) * conf);
     return { alphaEchelle, alphaAngle };
+  }
+  /* [V54-TESTABLE] Continuité image précédente. Le score
+     compare la pose candidate à la pose précédente prédite :
+     1 = limite du cohérent (emplacement 0,035 largeur de
+     tableau, inclinaison 0,10 rad, taille 5,5 % en log).
+     Le facteur vaut 1 tant que la suite est logique, puis
+     tombe vers 0,05 quand l'image contredit la précédente. */
+  function scoreContinuiteV54(innovationPos, innovationAngle,
+      innovationEchelleLog) {
+    return Math.max((innovationPos || 0) / 0.035,
+      (innovationAngle || 0) / 0.10,
+      Math.abs(innovationEchelleLog || 0) / 0.055);
+  }
+  function facteurContinuiteV54(score) {
+    const sc = Math.max(0, score || 0);
+    if (sc <= 0.7) return 1;
+    if (sc >= 2) return 0.05;
+    const t = (sc - 0.7) / 1.3;
+    return 1 - 0.95 * t * t * (3 - 2 * t);
+  }
+  /* Verrou « pile tableau » : 3 poses neuves de suite proches
+     de la pose affichée en emplacement, inclinaison et taille.
+     Une pose incohérente avant verrouillage remet le compteur
+     à zéro ; après verrouillage, un écart bizarre ne déverrouille
+     pas tout seul (seuls perte/flip/recalage confirmé le font),
+     sinon le bizarre redeviendrait la nouvelle référence. */
+  function majVerrouV54(verrouille, compteur, coherent) {
+    if (verrouille) return { verrouille: true,
+      compteur: Math.max(compteur || 0, 3) };
+    const c = coherent ? (compteur || 0) + 1 : 0;
+    return { verrouille: c >= 3, compteur: c };
+  }
+  function posePileTableauV54(ecartPos, ecartAngle,
+      ecartEchelleLog) {
+    return (ecartPos || 0) < 0.03 && (ecartAngle || 0) < 0.07 &&
+      Math.abs(ecartEchelleLog || 0) < 0.04;
+  }
+  /* Pas de taille max par tick : la taille ne peut pas sauter
+     d'une image à l'autre. Repos ~0,30 log/s, mouvement franc
+     ~1,30 log/s (approche/recule rapide reste possible), plus
+     une petite marge par tick. */
+  function pasEchelleMaxV54(dtMs, facteur) {
+    const dt = Math.min(100, Math.max(0, dtMs || 0)) / 1000;
+    const f = Math.min(1, Math.max(0, facteur || 0));
+    return (0.30 + 1.0 * f) * dt + 0.0015;
   }
   /* Cohérence du contexte : déplacements des points autour du
      tableau. Médiane = mouvement caméra dominant ; cohérence =
@@ -13434,7 +13493,12 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     recalageV48: false, contexteV48: null,
     /* [V50] flou de mouvement : fantômes directionnels */
     fantomesV50: [], flouV50: null, flouCibleV50: null,
-    flouLongueurV50: 0
+    flouLongueurV50: 0,
+    /* [V54] continuité image précédente / verrou pile tableau */
+    verrouilleV54: false, compteurVerrouV54: 0,
+    scoreContinuiteV54: 0, facteurContinuiteV54: 1,
+    bizarresV54: 0, compteurBizarreV54: 0,
+    brutEchLogV54: 0, velEchLogV54: 0
   }));
   const _pPos = (typeof THREE !== 'undefined') ? new THREE.Vector3() : null;
   const _pQuat = (typeof THREE !== 'undefined') ? new THREE.Quaternion() : null;
@@ -13504,6 +13568,10 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         e.vitesseAffiche = 0; e.velAngAffiche = 0;
         e.recalageV48 = false; e.contexteV48 = null;
         e.flouLongueurV50 = 0; cacherFantomesV50(e);
+        e.verrouilleV54 = false; e.compteurVerrouV54 = 0;
+        e.scoreContinuiteV54 = 0; e.facteurContinuiteV54 = 1;
+        e.brutEchLogV54 = 0; e.velEchLogV54 = 0;
+        e.compteurBizarreV54 = 0;
         e.aberrantes = 0;
         e.dernierChangement = maintenant;
         e.derniereFrame = maintenant; e.init = true;
@@ -13518,14 +13586,56 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       if (bouge) {
         const dt = Math.max(2, maintenant - e.dernierChangement);
         e.intervalle = e.intervalle * 0.35 + dt * 0.65;
+        /* [V54] Comparer CETTE image à la précédente avant de
+           nourrir les vitesses : candidate vs pose affichée
+           prédite (emplacement + vitesse, inclinaison +
+           vitesse angulaire, taille + vitesse de taille).
+           Pile tableau 3 poses neuves de suite = verrouillé.
+           Bizarre verrouillé = les vitesses ne sont pas
+           polluées par le saut, la logique précédente tient. */
+        const logBrutV54 = Math.log(
+          ratioEchelleV43(e.echBase, _pEch));
+        const dtPredV54 = Math.min(0.05, dt / 1000);
+        _pDelta.copy(e.pos).addScaledVector(e.vel, dtPredV54);
+        const scoreV54 = scoreContinuiteV54(
+          _pDelta.distanceTo(_pPos),
+          Math.max(0, e.quat.angleTo(_pQuat) -
+            e.velAng * dtPredV54),
+          logBrutV54 - (e.echLog +
+            e.velEchLogV54 * dtPredV54));
+        e.scoreContinuiteV54 = scoreV54;
+        e.facteurContinuiteV54 = facteurContinuiteV54(scoreV54);
+        const pileV54 = posePileTableauV54(
+          e.pos.distanceTo(_pPos), e.quat.angleTo(_pQuat),
+          logBrutV54 - e.echLog);
+        const verrouV54 = majVerrouV54(e.verrouilleV54,
+          e.compteurVerrouV54, pileV54 && scoreV54 < 1);
+        e.verrouilleV54 = verrouV54.verrouille;
+        e.compteurVerrouV54 = verrouV54.compteur;
+        const bizarreV54 = e.verrouilleV54 && scoreV54 > 1.25;
+        if (bizarreV54) {
+          e.bizarresV54++; e.compteurBizarreV54++;
+        } else {
+          e.compteurBizarreV54 = 0;
+        }
+        if (!bizarreV54) {
+          const velEchBruteV54 = Math.min(2, Math.max(-2,
+            (logBrutV54 - e.brutEchLogV54) / (dt / 1000)));
+          e.velEchLogV54 += (velEchBruteV54 -
+            e.velEchLogV54) * 0.55;
+        } else {
+          e.velEchLogV54 *= 0.6;
+        }
+        e.brutEchLogV54 = logBrutV54;
         _pDelta.copy(_pPos).sub(e.brutPos).divideScalar(dt / 1000);
         if (_pDelta.length() > 4) _pDelta.setLength(4);
         /* Bruit au repos : micro-vitesses qui changent de sens.
            On ne nourrit la vitesse que si elle est cohérente ou
            franche, sinon on l'éteint : la prédiction ne doit
            jamais amplifier le tremblement. */
-        const coherent = e.vel.lengthSq() < 0.0004 ||
-          _pDelta.dot(e.vel) > 0;
+        const coherent = !bizarreV54 &&
+          (e.vel.lengthSq() < 0.0004 ||
+          _pDelta.dot(e.vel) > 0);
         if (coherent && _pDelta.length() > 0.025) {
           e.vel.lerp(_pDelta, 0.65);
         } else {
@@ -13552,8 +13662,9 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
           _pAxe.set(_pQuatDelta.x / sinDemi, _pQuatDelta.y / sinDemi,
             _pQuatDelta.z / sinDemi);
           const vitesseAng = Math.min(6, angleDelta / (dt / 1000));
-          const coherentAng = e.velAng < 0.02 ||
-            _pAxe.dot(e.velAngAxe) > 0.3;
+          const coherentAng = !bizarreV54 &&
+            (e.velAng < 0.02 ||
+            _pAxe.dot(e.velAngAxe) > 0.3);
           if (coherentAng && vitesseAng > 0.03) {
             e.velAngAxe.lerp(_pAxe, 0.6).normalize();
             e.velAng += (vitesseAng - e.velAng) * 0.6;
@@ -13596,6 +13707,23 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       }
       const innovationAngle = _pQuatAffiche.angleTo(_pQuat);
       e.confiance = confiancePoseV43(innovationPos, innovationAngle);
+      /* [V54] Même comparaison à chaque tick, taille incluse :
+         une fois pile tableau verrouillé, une image qui
+         contredit la précédente (emplacement, inclinaison ou
+         taille) perd sa confiance au lieu de déplacer le
+         calque de façon bizarre. Suite logique = facteur 1,
+         comportement v53 inchangé. */
+      const logBrutTickV54 = Math.log(
+        ratioEchelleV43(e.echBase, _pEch));
+      const scoreTickV54 = scoreContinuiteV54(innovationPos,
+        innovationAngle, logBrutTickV54 - (e.echLog +
+          e.velEchLogV54 * Math.min(0.05, dtFrame / 1000)));
+      e.scoreContinuiteV54 = scoreTickV54;
+      e.facteurContinuiteV54 =
+        facteurContinuiteV54(scoreTickV54);
+      if (e.verrouilleV54) {
+        e.confiance *= e.facteurContinuiteV54;
+      }
       /* [V53] Décor v49 restauré : si le décor filtré
          même-vitesse dit caméra quasi immobile mais que la
          pose brute innove fort, faux matching, confiance
@@ -13626,10 +13754,19 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         e.recalageV48 = true; /* [V48] plafond x4, pas de snap */
         e.pos.copy(_pPos); e.quat.copy(_pQuat).normalize();
         e.echBase.copy(_pEch); e.echLog = 0; e.ech.copy(_pEch);
+        e.verrouilleV54 = false; e.compteurVerrouV54 = 0;
+        e.compteurBizarreV54 = 0;
+        e.brutEchLogV54 = 0; e.velEchLogV54 = 0;
         e.facteur = 1;
-      } else if (suspecte && e.suspectes < 2) {
+      } else if ((suspecte && e.suspectes < 2) ||
+          (e.verrouilleV54 && e.scoreContinuiteV54 > 1.25 &&
+           e.compteurBizarreV54 < 4)) {
         /* Pose incohérente isolée : on tient la pose rigide,
-           le calque ne tremble pas et ne se déforme pas. */
+           le calque ne tremble pas et ne se déforme pas.
+           [V54] Verrouillé pile tableau : une suite bizarre
+           doit se confirmer sur 4 poses neuves avant d'être
+           suivie, sinon l'image précédente reste la référence
+           (emplacement, inclinaison et taille tenus). */
         e.suspectes++;
         const freinV46 = Math.pow(0.8, dtFrame / 16.7);
         e.vel.multiplyScalar(freinV46); e.velAng *= freinV46;
@@ -13672,13 +13809,23 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
              caméra, sans retard d'alpha position/confiance. */
           const suiviV53 = suiviEchelleAngleV53(e.facteur,
             dtFrame, alpha, e.confiance);
-          e.alphaAngleV53 = suiviV53.alphaAngle;
-          e.alphaEchelleV53 = suiviV53.alphaEchelle;
+          /* [V54] Inclinaison/taille aussi soumises à la
+             continuité quand verrouillé : bizarre = suivi
+             freiné, logique = v53 rapide inchangé. Et le pas
+             de taille par tick est plafonné : pas de saut de
+             taille d'une image à l'autre. */
+          const freinV54 = e.verrouilleV54
+            ? Math.max(e.facteurContinuiteV54, 0.05) : 1;
+          e.alphaAngleV53 = suiviV53.alphaAngle * freinV54;
+          e.alphaEchelleV53 = suiviV53.alphaEchelle * freinV54;
           e.quat.slerp(_pQuatAffiche,
-            suiviV53.alphaAngle).normalize();
-          const ratio = ratioEchelleV43(e.echBase, _pEch);
-          e.echLog += (Math.log(ratio) - e.echLog) *
-            suiviV53.alphaEchelle;
+            e.alphaAngleV53).normalize();
+          const pasEchV54 = (logBrutTickV54 - e.echLog) *
+            e.alphaEchelleV53;
+          const pasEchMaxV54 = pasEchelleMaxV54(dtFrame,
+            e.facteur);
+          e.echLog += Math.min(pasEchMaxV54,
+            Math.max(-pasEchMaxV54, pasEchV54));
           const facteurEch = Math.exp(e.echLog);
           e.ech.set(e.echBase.x * facteurEch,
             e.echBase.y * facteurEch, e.echBase.z * facteurEch);
@@ -13707,7 +13854,18 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
              facteur 0, aucun relèvement, anti-saut intact. */
           e.vel.length() * e.facteur * 0.85);
         const multV48 = e.recalageV48 ? 4 : 1;
-        const pasMax = pasMaxV48(vitCamV48, dtFrame) * multV48;
+        let pasMax = pasMaxV48(vitCamV48, dtFrame) * multV48;
+        /* [V54] Verrouillé + image bizarre : le pas depuis
+           l'image précédente est en plus plafonné près de la
+           trajectoire précédente, même si le décor relèverait
+           le plafond v48. Recalage confirmé = x4 comme v48. */
+        const bizarreTickV54 = e.verrouilleV54 &&
+          e.scoreContinuiteV54 > 1;
+        if (bizarreTickV54) {
+          pasMax = Math.min(pasMax, ((e.vitesseAffiche +
+            0.12) * Math.min(100, Math.max(0, dtFrame)) / 1000 +
+            0.0025) * multV48);
+        }
         _pDelta.copy(e.pos).sub(_posPrecV48);
         const pasReel = _pDelta.length();
         if (pasReel > pasMax && pasReel > 0) {
@@ -13719,8 +13877,13 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
           contexteFiableV48 ? (ctxV48.vitesseAng || 0) : 0,
           e.velAngAffiche * 0.9,
           e.velAng * e.facteur * 0.85); /* [V53] idem angle */
-        const angMax = angleMaxAfficheV48(angCamV48) *
+        let angMax = angleMaxAfficheV48(angCamV48) *
           Math.min(100, Math.max(0, dtFrame)) / 1000 * multV48;
+        if (bizarreTickV54) {
+          angMax = Math.min(angMax, ((e.velAngAffiche + 0.35) *
+            Math.min(100, Math.max(0, dtFrame)) / 1000 +
+            0.004) * multV48);
+        }
         const angReel = _quatPrecV48.angleTo(e.quat);
         if (angReel > angMax && angReel > 0) {
           const _quatCibleV48 = e.quat.clone();
@@ -14583,6 +14746,29 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         1000) / 1000,
       sautsBloques: e.sautsBloquesV48 }));
   window.__toileV53 = window.__toileV41;
+  /* [V54] Continuité image précédente / verrou pile tableau. */
+  window.__toileV41.scoreContinuiteV54 = scoreContinuiteV54;
+  window.__toileV41.facteurContinuiteV54 =
+    facteurContinuiteV54;
+  window.__toileV41.majVerrouV54 = majVerrouV54;
+  window.__toileV41.posePileTableauV54 = posePileTableauV54;
+  window.__toileV41.pasEchelleMaxV54 = pasEchelleMaxV54;
+  window.__toileV41.continuiteV54 = () =>
+    stabilisationsV41.map(e => ({
+      verrouille: !!e.verrouilleV54,
+      compteurVerrou: e.compteurVerrouV54,
+      score: Math.round((e.scoreContinuiteV54 || 0) * 100) / 100,
+      facteur: Math.round((e.facteurContinuiteV54 || 0) *
+        100) / 100,
+      bizarres: e.bizarresV54,
+      bizarresConsecutifs: e.compteurBizarreV54,
+      facteurEchelle: Math.round(Math.exp(e.echLog) *
+        1000) / 1000,
+      vitesseTaille: Math.round((e.velEchLogV54 || 0) *
+        1000) / 1000,
+      confiance: Math.round(e.confiance * 100) / 100,
+      sautsBloques: e.sautsBloquesV48 }));
+  window.__toileV54 = window.__toileV41;
   window.__toileV45 = window.__toileV41;
   window.__toileV44 = window.__toileV41;
   window.__toileV43 = window.__toileV41;
@@ -14840,7 +15026,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=53';
+  const V='?v=54';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
