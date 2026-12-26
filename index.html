@@ -12102,11 +12102,65 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    = pose moyennée sur plus de repères, moins de perte quand
    quelques points décrochent (reflet, bord, sombre). Fichier
    targets-multi.mind à remplacer aussi (même nom exact).
-   Cache-bust ?v=42. */
+   Cache-bust ?v=42.
+   V43 — tracking harmonisé (Maharo : se fier aux points les plus
+   visibles, 3-4 bons points suffisent, distances entre points
+   toujours correspondantes même si des points se perdent en
+   chemin, calque jamais aplati, inclinaison du calque = même
+   valeur que les points). Réalité MindAR : les points de suivi
+   ne sont pas exposés un par un à l'app ; MindAR les fusionne
+   déjà en UNE pose rigide du tableau (position + inclinaison),
+   les points bons (similarité > 0,8) comptent, les perdus sont
+   écartés du calcul, il suffit de quelques points bien visibles
+   pour tenir la pose. Ce que V43 harmonise côté affichage :
+   (1) pose affichée strictement RIGIDE — échelle uniforme
+   unique (un seul facteur pour x/y/z, ratios de la pose de
+   référence conservés) donc toutes les distances entre éléments
+   du calque gardent exactement leurs rapports, jamais
+   d'aplatissement ni de cisaillement, même quand des points
+   décrochent ; (2) un seul alpha d'interpolation pour position,
+   inclinaison et échelle ensemble (avant : alphas différents,
+   le calque pouvait « respirer » de façon non harmonisée) ;
+   (3) prédiction d'inclinaison en plus de la position, même
+   horizon : quand la caméra s'incline, le calque s'incline de
+   la même valeur, sans retard d'angle ; (4) confiance de pose :
+   si la nouvelle pose contredit la trajectoire prévue (points
+   perdus / faux matching), on tient la dernière pose rigide au
+   lieu de suivre le bruit, recalage seulement si confirmé.
+   Cache-bust ?v=43.
+   V44 — tracker personnalisé « distances tous points ensemble »
+   (Maharo : MindAR pas au point comme demandé, prendre le
+   tracking en main ; TOUS les points calculés avec TOUS les
+   autres pour travailler ensemble, pas un point seul relié au
+   reste). Couche maison par-dessus MindAR, sans le casser :
+   (1) modèle complet des vrais points de suivi compilés dans
+   targets-multi.mind (fleurs 127, origine 74, niveau 128 px)
+   et matrice de TOUTES les distances point-à-point
+   (fleurs 8001 paires, origine 2701 paires) précalculée ;
+   (2) sélection des points les mieux répartis (greedy
+   max-min sur les distances du modèle, 40 par tableau) ;
+   (3) suivi optique maison (Lucas-Kanade) de ces points
+   directement dans l'image caméra, frame par frame ;
+   (4) fiabilité de chaque point par cohérence des distances :
+   pour un point, les rapports distance observée / distance
+   prévue (pose MindAR) vers TOUS les autres points doivent
+   être constants ; dispersion forte = point perdu/faux,
+   écarté. Il suffit de quelques points vraiment fiables
+   (minimum 4) pour corriger ; (5) correction RIGIDE bornée
+   (translation + inclinaison écran + échelle uniforme, jamais
+   de déformation, distances du calque toujours proportionnelles)
+   entre positions prévues MindAR et positions suivies en
+   image, lissée, appliquée à la pose affichée. Si le suivi
+   maison échoue (sombre, flou, trop peu de points fiables),
+   correction ramenée à zéro : MindAR seul, comme en v43.
+   Limite honnête : MindAR reste la détection + pose de base
+   (il n'expose pas ses points) ; la couche v44 corrige et
+   stabilise en image, elle ne remplace pas le SLAM natif.
+   Cache-bust ?v=44. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=42';
+  const V = '?v=44';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12131,7 +12185,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v42 : démarrage…';
+  bandeau.textContent = 'AR v44 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12279,7 +12333,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v42 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v44 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -12599,7 +12653,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v42 : redémarrage 2 tableaux…');
+    dire('AR v44 : redémarrage 2 tableaux…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12607,7 +12661,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v42 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v44 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12632,11 +12686,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v42 : 2 tableaux prêts — vise un tableau', 6000);
+      dire('AR v44 : 2 tableaux prêts — vise un tableau', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v42 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v44 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12655,7 +12709,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v42 : 2 tableaux prêts — vise un tableau', 6000);
+        dire('AR v44 : 2 tableaux prêts — vise un tableau', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12667,7 +12721,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v42 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v44 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -12818,6 +12872,43 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   function dansZoneMorteV41(ecartPos, ecartAngle, facteur) {
     return facteur < 0.15 && ecartPos < 0.0018 && ecartAngle < 0.0025;
   }
+  /* [V43-TESTABLE] Tracking harmonisé : pose rigide, distances
+     constantes. MindAR fusionne les points visibles en une pose ;
+     ici on garantit que l'affichage ne déforme jamais cette pose.
+     - ratioEchelleV43 : UN seul facteur d'échelle (moyenne
+       géométrique des ratios x/y/z vs référence) : toutes les
+       distances du calque sont multipliées par le même nombre,
+       leurs rapports ne changent jamais, pas d'aplatissement.
+     - confiancePoseV43 : la nouvelle pose suit-elle la
+       trajectoire prévue ? Innovation faible = points bien
+       visibles, on suit. Innovation forte = points perdus ou
+       faux matching, confiance basse, on tient la pose rigide.
+     - alphaHarmoniseV43 : un seul alpha pour position,
+       inclinaison et échelle, modulé par la confiance. */
+  function ratioEchelleV43(base, brut) {
+    if (!base || !brut) return 1;
+    let log = 0, n = 0;
+    for (const axe of ['x', 'y', 'z']) {
+      if (base[axe] > 0 && brut[axe] > 0) {
+        log += Math.log(brut[axe] / base[axe]); n++;
+      }
+    }
+    if (!n) return 1;
+    return Math.min(4, Math.max(0.25, Math.exp(log / n)));
+  }
+  function confiancePoseV43(innovationPos, innovationAngle) {
+    const score = Math.max((innovationPos || 0) / 0.06,
+      (innovationAngle || 0) / 0.18);
+    if (score <= 0.5) return 1;
+    if (score >= 1.5) return 0.08;
+    return 1 - (score - 0.5) * 0.92;
+  }
+  function alphaHarmoniseV43(facteur, confiance, dtMs) {
+    const base = 0.10 + 0.85 * Math.min(1, Math.max(0, facteur || 0));
+    const conf = Math.min(1, Math.max(0.05,
+      confiance == null ? 1 : confiance));
+    return alphaSelonDtV31(base * conf, dtMs);
+  }
   /* [V41-STABILISATION] Pose affichée S lissée adaptativement,
      ancre MindAR P brute. Correction locale P^-1 * S appliquée
      aux enfants (groupe calques, groupe origine, plan vidéo) :
@@ -12829,7 +12920,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     ancre, init: false, pos: null, quat: null, ech: null,
     brutPos: null, brutQuat: null, vel: null, facteur: 0,
     dernierChangement: 0, derniereFrame: 0, intervalle: 16,
-    aberrantes: 0, enfants: []
+    aberrantes: 0, enfants: [],
+    /* [V43] référence d'échelle (ratios figés), log-échelle
+       uniforme, vitesse angulaire, confiance de pose. */
+    echBase: null, echLog: 0, velAngAxe: null, velAng: 0,
+    confiance: 1, suspectes: 0
   }));
   const _pPos = (typeof THREE !== 'undefined') ? new THREE.Vector3() : null;
   const _pQuat = (typeof THREE !== 'undefined') ? new THREE.Quaternion() : null;
@@ -12839,6 +12934,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   const _pMatS = (typeof THREE !== 'undefined') ? new THREE.Matrix4() : null;
   const _pMatLocal = (typeof THREE !== 'undefined') ? new THREE.Matrix4() : null;
   const _pMatEnfant = (typeof THREE !== 'undefined') ? new THREE.Matrix4() : null;
+  const _pQuatAffiche = (typeof THREE !== 'undefined') ? new THREE.Quaternion() : null;
+  const _pQuatDelta = (typeof THREE !== 'undefined') ? new THREE.Quaternion() : null;
+  const _pAxe = (typeof THREE !== 'undefined') ? new THREE.Vector3() : null;
+  const _pEchCorrV44 = (typeof THREE !== 'undefined') ? new THREE.Vector3() : null;
+  const _pCamV44 = (typeof THREE !== 'undefined') ? new THREE.Vector3() : null;
   function enfantsStabilisationV41(e) {
     const ids = e.ancre === entite
       ? ['groupeStableFleursV31', 'planArtiviveV35']
@@ -12877,10 +12977,16 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       if (!(_pEch.x > 0)) continue;
       enfantsStabilisationV41(e);
       if (!e.init) {
-        e.pos = _pPos.clone(); e.quat = _pQuat.clone();
+        e.pos = _pPos.clone(); e.quat = _pQuat.clone().normalize();
+        /* [V43] ratios d'échelle de référence figés ici : ensuite
+           un seul facteur uniforme les multiplie, les distances
+           du calque gardent toujours les mêmes rapports. */
+        e.echBase = _pEch.clone(); e.echLog = 0;
         e.ech = _pEch.clone();
         e.brutPos = _pPos.clone(); e.brutQuat = _pQuat.clone();
         e.vel = new THREE.Vector3(); e.facteur = 0;
+        e.velAngAxe = new THREE.Vector3(0, 0, 1); e.velAng = 0;
+        e.confiance = 1; e.suspectes = 0;
         e.aberrantes = 0;
         e.dernierChangement = maintenant;
         e.derniereFrame = maintenant; e.init = true;
@@ -12908,6 +13014,38 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         } else {
           e.vel.multiplyScalar(0.45);
         }
+        /* [V43] Vitesse angulaire harmonisée : continuité du signe
+           du quaternion (sinon slerp prend le long chemin), axe et
+           angle du delta brut, nourrie seulement si cohérente.
+           Sert à prédire l'inclinaison comme la position. */
+        if (_pQuat.dot(e.brutQuat) < 0) {
+          _pQuat.set(-_pQuat.x, -_pQuat.y, -_pQuat.z, -_pQuat.w);
+        }
+        _pQuatDelta.copy(_pQuat).multiply(
+          _pQuatAffiche.copy(e.brutQuat).invert());
+        if (_pQuatDelta.w < 0) {
+          _pQuatDelta.set(-_pQuatDelta.x, -_pQuatDelta.y,
+            -_pQuatDelta.z, -_pQuatDelta.w);
+        }
+        const angleDelta = 2 * Math.acos(Math.min(1,
+          Math.max(-1, _pQuatDelta.w)));
+        const sinDemi = Math.sqrt(Math.max(0,
+          1 - _pQuatDelta.w * _pQuatDelta.w));
+        if (angleDelta > 0.0004 && sinDemi > 0.0001) {
+          _pAxe.set(_pQuatDelta.x / sinDemi, _pQuatDelta.y / sinDemi,
+            _pQuatDelta.z / sinDemi);
+          const vitesseAng = Math.min(6, angleDelta / (dt / 1000));
+          const coherentAng = e.velAng < 0.02 ||
+            _pAxe.dot(e.velAngAxe) > 0.3;
+          if (coherentAng && vitesseAng > 0.03) {
+            e.velAngAxe.lerp(_pAxe, 0.6).normalize();
+            e.velAng += (vitesseAng - e.velAng) * 0.6;
+          } else {
+            e.velAng *= 0.45;
+          }
+        } else {
+          e.velAng *= 0.6;
+        }
         e.brutPos.copy(_pPos); e.brutQuat.copy(_pQuat);
         e.dernierChangement = maintenant;
       }
@@ -12922,33 +13060,86 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       const pas = Math.max(0.5, dtFrame / 16.7);
       const aberrante = ecartPos > 0.22 * pas ||
         ecartAngle > 0.7 * pas;
+      /* [V43] Confiance : innovation = écart entre pose brute et
+         trajectoire prévue (position + vitesse, inclinaison +
+         vitesse angulaire). Points bien visibles = innovation
+         faible, on suit. Points perdus / faux matching =
+         innovation forte : on tient la dernière pose rigide
+         (distances inchangées) au lieu de suivre le bruit,
+         recalage seulement si le saut se confirme 2 frames. */
+      _pDelta.copy(e.pos).addScaledVector(e.vel,
+        Math.min(0.05, dtFrame / 1000));
+      const innovationPos = _pDelta.distanceTo(_pPos);
+      _pQuatAffiche.copy(e.quat);
+      if (e.velAng > 0.01) {
+        _pQuatDelta.setFromAxisAngle(e.velAngAxe,
+          e.velAng * Math.min(0.05, dtFrame / 1000));
+        _pQuatAffiche.premultiply(_pQuatDelta);
+      }
+      const innovationAngle = _pQuatAffiche.angleTo(_pQuat);
+      e.confiance = confiancePoseV43(innovationPos, innovationAngle);
+      const suspecte = e.confiance < 0.35 && e.facteur > 0.15;
       if (aberrante && e.aberrantes < 2) {
         e.aberrantes++;
       } else if (aberrante) {
-        /* Saut confirmé : vrai déplacement, recalage direct. */
-        e.aberrantes = 0;
-        e.pos.copy(_pPos); e.quat.copy(_pQuat); e.ech.copy(_pEch);
+        /* Saut confirmé : vrai déplacement, recalage direct,
+           échelle re-référencée rigide (ratios figés à nouveau). */
+        e.aberrantes = 0; e.suspectes = 0;
+        e.pos.copy(_pPos); e.quat.copy(_pQuat).normalize();
+        e.echBase.copy(_pEch); e.echLog = 0; e.ech.copy(_pEch);
         e.facteur = 1;
+      } else if (suspecte && e.suspectes < 2) {
+        /* Pose incohérente isolée : on tient la pose rigide,
+           le calque ne tremble pas et ne se déforme pas. */
+        e.suspectes++;
+        e.vel.multiplyScalar(0.8); e.velAng *= 0.8;
       } else {
-        e.aberrantes = 0;
+        e.aberrantes = 0; e.suspectes = 0;
         if (!dansZoneMorteV41(ecartPos, ecartAngle, e.facteur)) {
-          const alpha = alphaStabilisationV41(e.facteur, dtFrame);
+          /* [V43] Un seul alpha harmonisé pour position,
+             inclinaison et échelle : tout bouge ensemble, de la
+             même valeur, comme un seul bloc rigide. Échelle en
+             log uniforme : distances toujours proportionnelles. */
+          const alpha = alphaHarmoniseV43(e.facteur,
+            Math.max(e.confiance, 0.35), dtFrame);
           e.pos.lerp(_pPos, alpha);
-          e.quat.slerp(_pQuat, alpha * (0.75 + 0.25 * e.facteur));
-          e.ech.lerp(_pEch, alpha * (0.35 + 0.65 * e.facteur));
+          if (e.quat.dot(_pQuat) < 0) {
+            _pQuat.set(-_pQuat.x, -_pQuat.y, -_pQuat.z, -_pQuat.w);
+          }
+          e.quat.slerp(_pQuat, alpha).normalize();
+          const ratio = ratioEchelleV43(e.echBase, _pEch);
+          e.echLog += (Math.log(ratio) - e.echLog) * alpha;
+          const facteurEch = Math.exp(e.echLog);
+          e.ech.set(e.echBase.x * facteurEch,
+            e.echBase.y * facteurEch, e.echBase.z * facteurEch);
         } else {
-          e.vel.multiplyScalar(0.7);
+          e.vel.multiplyScalar(0.7); e.velAng *= 0.7;
         }
       }
       /* Prédiction 5 ms seulement en mouvement (facteur) :
          au repos horizon 0, rien n'invente de déplacement. */
       const age = maintenant - e.dernierChangement;
       const horizon = horizonPredictionV40(age, e.intervalle,
-        e.vel.length()) * e.facteur;
+        Math.max(e.vel.length(), e.velAng * 0.5)) * e.facteur;
       _pDelta.copy(e.vel).multiplyScalar(horizon);
       if (_pDelta.length() > 0.045) _pDelta.setLength(0.045);
       _pAffiche.copy(e.pos).add(_pDelta);
-      _pMatS.compose(_pAffiche, e.quat, e.ech);
+      /* [V43] Inclinaison prédite au même horizon que la position :
+         caméra inclinée = calque incliné de la même valeur,
+         sans retard d'angle, toujours en bloc rigide. */
+      _pQuatAffiche.copy(e.quat);
+      if (horizon > 0 && e.velAng > 0.01) {
+        _pQuatDelta.setFromAxisAngle(e.velAngAxe,
+          Math.min(0.12, e.velAng * horizon));
+        _pQuatAffiche.premultiply(_pQuatDelta).normalize();
+      }
+      /* [V44] Correction rigide du tracker maison (distances
+         tous points) : translation/inclinaison/échelle bornées,
+         zéro si le suivi image n'est pas fiable. */
+      const echCorrV44 = appliquerCorrectionV44(e, _pAffiche,
+        _pQuatAffiche);
+      _pMatS.compose(_pAffiche, _pQuatAffiche,
+        _pEchCorrV44.copy(e.ech).multiplyScalar(echCorrV44));
       _pMatLocal.copy(obj.matrixWorld).invert().multiply(_pMatS);
       for (const enfant of e.enfants) {
         _pMatEnfant.compose(enfant.basePos, enfant.baseQuat,
@@ -12973,6 +13164,401 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     appliquerMiroirV39();
     setTimeout(appliquerMiroirV39, 400);
   });
+
+  /* [V44-TESTABLE] Tracker personnalisé distances tous points.
+     Fonctions pures testées hors navigateur. */
+  const POINTS_MODELE_V44 = {
+    fleurs: [
+      [-0.3745,0.068],[-0.4074,-0.0515],[0.3169,0.2203],[-0.0329,-0.0103],[-0.3169,0.0268],[0.0864,-0.1421],
+      [0.251,0.035],[0.177,0.1338],[0.4321,0.1297],[0.3333,0.0144],[0.2181,-0.1338],[-0.4074,0.0885],
+      [0.1358,0.105],[0.3498,-0.0844],[0.4156,0.0968],[0.4527,0.1997],[-0.2881,-0.1338],[0.4527,0.1668],
+      [0.3004,0.0309],[-0.2757,0.035],[0.2675,0.0021],[-0.3663,-0.0885],[-0.3292,0.1215],[0.4486,-0.0144],
+      [-0.1687,-0.0474],[0.1193,0.0309],[0.321,0.1874],[0.3992,0.1503],[0.2387,0.0968],[0.3745,0.0927],
+      [0.037,-0.0927],[-0.2634,-0.0927],[-0.2757,-0.0021],[0.1358,-0.0638],[-0.3251,0.1915],[0.2881,0.1791],
+      [0.3004,0.1421],[0.2675,-0.138],[-0.4733,-0.1338],[-0.3292,-0.1297],[-0.0905,0.1503],[-0.3169,-0.1668],
+      [0.2428,-0.1009],[0.3004,-0.1833],[0.4733,-0.1503],[0.4033,0.208],[-0.3745,-0.1791],[-0.3786,-0.1256],
+      [-0.0329,-0.0474],[0.2099,0.1668],[0.4362,0.2327],[0.2428,0.1833],[-0.4733,0.0185],[0.1029,-0.1091],
+      [0.0988,0.105],[0.3086,-0.1503],[0.0576,0.2203],[-0.0288,-0.0968],[-0.2263,0.1668],[0.4321,0.0556],
+      [0.4403,0.0185],[0.428,-0.1091],[-0.0082,-0.1874],[0.0041,-0.0844],[-0.2263,-0.0721],[0.2016,0.0556],
+      [-0.4733,-0.0432],[-0.0206,0.2162],[-0.2428,0.035],[0.3704,-0.1297],[-0.4733,-0.0885],[0.107,0.1915],
+      [0.4527,-0.0515],[-0.3374,-0.1997],[0.2757,0.2368],[-0.4733,-0.1791],[0.3416,-0.1627],[-0.3251,0.2244],
+      [0.1399,0.0721],[-0.4239,0.1627],[-0.2634,-0.0597],[-0.1029,0.1874],[-0.07,-0.0103],[-0.1152,-0.0515],
+      [0.3498,0.2244],[0.2263,-0.2203],[0.3909,-0.0803],[-0.1687,-0.0885],[-0.0494,-0.2244],[-0.2469,-0.1338],
+      [0.3416,-0.2162],[-0.4444,0.0762],[-0.4568,0.2368],[0.214,0.1338],[-0.2634,0.175],[0.4733,-0.0844],
+      [-0.1358,-0.0927],[0.2469,-0.0638],[-0.2058,-0.0309],[0.4691,-0.1874],[0.0206,0.2368],[0.2346,0.2327],
+      [-0.1317,0.1544],[-0.3992,0.1297],[0.251,-0.1709],[-0.3498,0.1586],[-0.2634,-0.2039],[-0.0535,0.2244],
+      [-0.0947,-0.1297],[-0.4074,-0.1956],[-0.2551,0.2368],[0.2387,-0.0309],[0.1523,0.0103],[-0.1564,-0.0103],
+      [-0.3704,0.2121],[0.1564,-0.0227],[-0.1358,0.0803],[-0.0947,-0.0844],[-0.2634,0.1174],[-0.4321,0.1956],
+      [-0.1358,0.035],[-0.0576,-0.1338],[0.0247,-0.1421],[-0.2551,-0.1709],[-0.1029,0.0062],[0.1276,0.1421],
+      [0.2593,-0.208]
+    ],
+    origine: [
+      [-0.2703,-0.0668],[-0.0494,-0.0145],[0.1076,0.1075],[0.4331,-0.212],[0.1076,-0.2817],[-0.3052,0.1423],
+      [-0.3227,0.2004],[-0.2703,-0.3107],[-0.2529,-0.1133],[-0.3692,0.2178],[-0.2122,0.0784],[-0.0029,-0.0319],
+      [0.2122,0.0668],[-0.3401,0.2759],[-0.3401,-0.0784],[0.3576,0.1888],[-0.2878,0.2527],[0.1599,0.0319],
+      [-0.0959,-0.0145],[-0.4157,0.0958],[0.1948,-0.0203],[-0.1366,0.2759],[0.4622,0.1249],[0.2994,0.2236],
+      [-0.3924,0.3107],[-0.2587,0.1597],[0.2645,0.1423],[-0.0087,0.1016],[0.4099,0.2294],[-0.2471,-0.1597],
+      [0.0203,0.0145],[-0.4157,0.2294],[-0.0669,0.0552],[0.3285,0.2817],[0.4564,-0.1249],[-0.189,0.2178],
+      [-0.0436,-0.212],[-0.3401,0.334],[-0.4622,0.1481],[-0.1715,-0.1946],[0.3866,0.2759],[-0.189,0.0203],
+      [-0.0552,0.1075],[0.1541,-0.1365],[0.2529,0.0203],[0.1308,-0.0784],[0.0262,0.1946],[0.0436,0.1249],
+      [0.311,0.1016],[0.1483,-0.1888],[-0.0378,0.3107],[0.2529,0.2352],[-0.1192,0.1771],[-0.1076,0.1307],
+      [-0.125,-0.2991],[0.0494,-0.2294],[-0.1599,0.334],[0.4622,0.0436],[0.4622,0.3165],[0.2064,-0.0726],
+      [0.1657,0.3282],[0.1017,-0.1481],[-0.1134,0.0668],[0.0087,-0.1423],[-0.189,-0.1423],[0.2878,0.3282],
+      [-0.2994,-0.1423],[-0.189,-0.2468],[-0.1424,0.0145],[0.2297,0.2875],[-0.4041,-0.1423],[0.1366,0.1771],
+      [0.3692,0.1016],[-0.4564,-0.1713]
+    ]
+  };
+  /* Matrice complète : distance de CHAQUE point à TOUS les
+     autres (le modèle rigide de Maharo, pas un point central). */
+  function matriceDistancesV44(points) {
+    const n = points.length;
+    const m = new Float32Array(n * n);
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const dx = points[i][0] - points[j][0];
+        const dy = points[i][1] - points[j][1];
+        const d = Math.sqrt(dx * dx + dy * dy);
+        m[i * n + j] = d; m[j * n + i] = d;
+      }
+    }
+    return m;
+  }
+  /* Points les mieux répartis : greedy max-min sur les distances
+     du modèle (chaque nouveau point maximise sa distance au
+     point déjà choisi le plus proche). */
+  function selectionPointsV44(points, dist, combien) {
+    const n = points.length;
+    if (n <= combien) return points.map((_, i) => i);
+    let cx = 0, cy = 0;
+    for (const p of points) { cx += p[0]; cy += p[1]; }
+    cx /= n; cy /= n;
+    let premier = 0, meilleur = Infinity;
+    for (let i = 0; i < n; i++) {
+      const d = (points[i][0] - cx) ** 2 + (points[i][1] - cy) ** 2;
+      if (d < meilleur) { meilleur = d; premier = i; }
+    }
+    const choisis = [premier];
+    const proche = new Float32Array(n).fill(Infinity);
+    while (choisis.length < combien) {
+      const dernier = choisis[choisis.length - 1];
+      let cand = -1, score = -1;
+      for (let i = 0; i < n; i++) {
+        const d = dist[i * n + dernier];
+        if (d < proche[i]) proche[i] = d;
+        if (!choisis.includes(i) && proche[i] > score) {
+          score = proche[i]; cand = i;
+        }
+      }
+      if (cand < 0) break;
+      choisis.push(cand);
+    }
+    return choisis;
+  }
+  function medianeV44(valeurs) {
+    if (!valeurs.length) return 0;
+    const t = [...valeurs].sort((a, b) => a - b);
+    const m = t.length >> 1;
+    return t.length % 2 ? t[m] : (t[m - 1] + t[m]) / 2;
+  }
+  /* Fiabilité par cohérence des distances vers TOUS les autres
+     points : rapports distance observée (suivi image) / distance
+     prévue (pose MindAR projetée). Point bien suivi : rapports
+     quasi constants (même médiane vers tout le monde).
+     Point perdu ou faux : rapports dispersés, écarté. */
+  function fiabiliteDistancesV44(prevus, observes, ok) {
+    const n = prevus.length;
+    const sortie = [];
+    for (let i = 0; i < n; i++) {
+      if (!ok[i]) { sortie.push({ score: 0, fiable: false,
+        mediane: 0, dispersion: 1 }); continue; }
+      const rapports = [];
+      for (let j = 0; j < n; j++) {
+        if (j === i || !ok[j]) continue;
+        const dp = Math.hypot(prevus[i][0] - prevus[j][0],
+          prevus[i][1] - prevus[j][1]);
+        if (dp < 8) continue;
+        const dobs = Math.hypot(observes[i][0] - observes[j][0],
+          observes[i][1] - observes[j][1]);
+        rapports.push(dobs / dp);
+      }
+      if (rapports.length < 3) { sortie.push({ score: 0,
+        fiable: false, mediane: 0, dispersion: 1 }); continue; }
+      const med = medianeV44(rapports);
+      const disp = med > 0
+        ? medianeV44(rapports.map(r => Math.abs(r - med))) / med
+        : 1;
+      const score = Math.exp(-disp * 22) *
+        Math.exp(-Math.abs(med - 1) * 6);
+      sortie.push({ score, fiable: disp < 0.06 &&
+        Math.abs(med - 1) < 0.14, mediane: med, dispersion: disp });
+    }
+    return sortie;
+  }
+  /* Correction rigide 2D (similarité) prévue -> observée,
+     pondérée par la fiabilité : translation + rotation +
+     échelle uniforme. Aucune déformation possible. */
+  function correctionSimilariteV44(prevus, observes, poids) {
+    let sw = 0, px = 0, py = 0, qx = 0, qy = 0;
+    for (let i = 0; i < prevus.length; i++) {
+      const w = poids[i] || 0;
+      if (!w) continue;
+      sw += w; px += w * prevus[i][0]; py += w * prevus[i][1];
+      qx += w * observes[i][0]; qy += w * observes[i][1];
+    }
+    if (sw <= 0) return null;
+    px /= sw; py /= sw; qx /= sw; qy /= sw;
+    let a = 0, b = 0, den = 0;
+    for (let i = 0; i < prevus.length; i++) {
+      const w = poids[i] || 0;
+      if (!w) continue;
+      const x = prevus[i][0] - px, y = prevus[i][1] - py;
+      const u = observes[i][0] - qx, v = observes[i][1] - qy;
+      a += w * (x * u + y * v);
+      b += w * (x * v - y * u);
+      den += w * (x * x + y * y);
+    }
+    if (den <= 0) return null;
+    const echelle = Math.hypot(a, b) / den;
+    const rotation = Math.atan2(b, a);
+    const cos = Math.cos(rotation) * echelle;
+    const sin = Math.sin(rotation) * echelle;
+    return { dx: qx - (cos * px - sin * py),
+      dy: qy - (sin * px + cos * py), rotation, echelle };
+  }
+  /* Lucas-Kanade maison : suit un point d'une image grise à
+     l'autre dans une fenêtre, itérations bornées. */
+  function suivrePointLKV44(prev, cur, w, h, x, y) {
+    let u = 0, v = 0;
+    const r = 5;
+    for (let iter = 0; iter < 4; iter++) {
+      let gxx = 0, gxy = 0, gyy = 0, bx = 0, by = 0, n = 0;
+      const cx = Math.round(x + u), cy = Math.round(y + v);
+      for (let j = -r; j <= r; j++) {
+        for (let i = -r; i <= r; i++) {
+          const px = Math.round(x) + i, py = Math.round(y) + j;
+          const qx = cx + i, qy = cy + j;
+          if (px < 1 || py < 1 || px >= w - 1 || py >= h - 1 ||
+              qx < 0 || qy < 0 || qx >= w || qy >= h) continue;
+          const idx = py * w + px;
+          const gx = (prev[idx + 1] - prev[idx - 1]) / 2;
+          const gy = (prev[idx + w] - prev[idx - w]) / 2;
+          const dt = cur[qy * w + qx] - prev[idx];
+          gxx += gx * gx; gxy += gx * gy; gyy += gy * gy;
+          bx -= gx * dt; by -= gy * dt; n++;
+        }
+      }
+      const det = gxx * gyy - gxy * gxy;
+      if (n < 30 || Math.abs(det) < 1e-3 ||
+          Math.min(gxx, gyy) < 400) return null;
+      const du = (gyy * bx - gxy * by) / det;
+      const dv = (gxx * by - gxy * bx) / det;
+      u += du; v += dv;
+      if (Math.abs(u) > 24 || Math.abs(v) > 24) return null;
+      if (Math.abs(du) < 0.02 && Math.abs(dv) < 0.02) break;
+    }
+    return [x + u, y + v];
+  }
+  /* [V44-TRACKER] Couche runtime : suivi image + correction
+     rigide bornée, repli zéro si non fiable (MindAR seul). */
+  const modelesV44 = {};
+  for (const nom of ['fleurs', 'origine']) {
+    const points = POINTS_MODELE_V44[nom];
+    const dist = matriceDistancesV44(points);
+    modelesV44[nom] = { points, dist,
+      selection: selectionPointsV44(points, dist, 40),
+      paires: points.length * (points.length - 1) / 2 };
+  }
+  const toileV44 = document.createElement('canvas');
+  const ctxV44 = toileV44.getContext('2d',
+    { willReadFrequently: true });
+  let grisPrecV44 = null, grisCurV44 = null;
+  let largV44 = 0, hautV44 = 0, dernierTempsV44 = -1;
+  let compteurFramesV44 = 0;
+  function etatTrackerV44(e) {
+    if (!e.trackerV44) {
+      e.trackerV44 = { points: null, prevus: null, fiables: 0,
+        fiabiliteMoyenne: 0, reinits: 0, age: 0,
+        corr: { dx: 0, dy: 0, rotation: 0, logEchelle: 0 } };
+    }
+    return e.trackerV44;
+  }
+  function projeterPointsV44(e, modele, video) {
+    const camera = sceneEl.camera;
+    if (!camera || typeof THREE === 'undefined') return null;
+    const obj = e.ancre.object3D;
+    obj.updateWorldMatrix(true, false);
+    camera.updateMatrixWorld();
+    const W = window.innerWidth, H = window.innerHeight;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return null;
+    /* Vidéo affichée en cover plein écran : écran -> pixel vidéo
+       -> toile de suivi réduite. Miroir selfie = CSS seulement,
+       le calcul se fait sur l'image brute, cohérent des 2 côtés. */
+    const couv = Math.max(W / vw, H / vh);
+    const ox = (W - vw * couv) / 2, oy = (H - vh * couv) / 2;
+    const sortie = [];
+    for (const idx of modele.selection) {
+      const p = modele.points[idx];
+      _pCamV44.set(p[0], p[1], 0).applyMatrix4(obj.matrixWorld);
+      const devant = _pCamV44.clone()
+        .applyMatrix4(camera.matrixWorldInverse).z < -0.05;
+      _pCamV44.project(camera);
+      const sx = (_pCamV44.x + 1) / 2 * W;
+      const sy = (1 - _pCamV44.y) / 2 * H;
+      sortie.push({ x: (sx - ox) / couv / vw * largV44,
+        y: (sy - oy) / couv / vh * hautV44,
+        visible: devant && Math.abs(_pCamV44.x) < 1.05 &&
+          Math.abs(_pCamV44.y) < 1.05 && _pCamV44.z < 1 });
+    }
+    return sortie;
+  }
+  function majTrackerV44() {
+    try {
+      const sys = systeme();
+      const video = sys && sys.video;
+      if (!video || video.readyState < 2 || !video.videoWidth) return;
+      if (video.currentTime === dernierTempsV44) return;
+      dernierTempsV44 = video.currentTime;
+      compteurFramesV44++;
+      const larg = 320;
+      const haut = Math.max(90, Math.min(240,
+        Math.round(320 * video.videoHeight / video.videoWidth)));
+      if (larg !== largV44 || haut !== hautV44) {
+        largV44 = larg; hautV44 = haut;
+        toileV44.width = larg; toileV44.height = haut;
+        grisPrecV44 = null;
+        for (const e of stabilisationsV41) {
+          etatTrackerV44(e).points = null;
+        }
+      }
+      ctxV44.drawImage(video, 0, 0, largV44, hautV44);
+      const img = ctxV44.getImageData(0, 0, largV44, hautV44).data;
+      if (!grisCurV44 || grisCurV44.length !== largV44 * hautV44) {
+        grisCurV44 = new Uint8ClampedArray(largV44 * hautV44);
+      }
+      for (let i = 0, j = 0; j < grisCurV44.length; i += 4, j++) {
+        grisCurV44[j] = (img[i] * 77 + img[i + 1] * 150 +
+          img[i + 2] * 29) >> 8;
+      }
+      for (const e of stabilisationsV41) {
+        const t = etatTrackerV44(e);
+        const obj = e.ancre.object3D;
+        if (!obj || !obj.visible || !e.init) {
+          t.points = null; t.fiables = 0;
+          t.corr.dx *= 0.8; t.corr.dy *= 0.8;
+          t.corr.rotation *= 0.8; t.corr.logEchelle *= 0.8;
+          continue;
+        }
+        const modele = e.ancre === entite
+          ? modelesV44.fleurs : modelesV44.origine;
+        const prevus = projeterPointsV44(e, modele, video);
+        if (!prevus) continue;
+        t.prevus = prevus;
+        const reinit = !t.points || !grisPrecV44 ||
+          t.age > 90 || t.fiables < 4;
+        if (reinit) {
+          t.points = prevus.map(p => p.visible ? [p.x, p.y] : null);
+          t.age = 0; t.reinits++;
+          t.fiables = t.points.filter(Boolean).length;
+          continue;
+        }
+        t.age++;
+        const observes = [], ok = [];
+        for (let i = 0; i < t.points.length; i++) {
+          const p = t.points[i];
+          if (!p || !prevus[i].visible) {
+            observes.push(prevus[i] ? [prevus[i].x, prevus[i].y]
+              : [0, 0]);
+            ok.push(false); continue;
+          }
+          const suivi = suivrePointLKV44(grisPrecV44, grisCurV44,
+            largV44, hautV44, p[0], p[1]);
+          if (suivi) { observes.push(suivi); ok.push(true); }
+          else { observes.push([p[0], p[1]]); ok.push(false); }
+        }
+        const fiab = fiabiliteDistancesV44(
+          prevus.map(p => [p.x, p.y]), observes, ok);
+        const poids = fiab.map(f => f.fiable ? f.score : 0);
+        t.fiables = poids.filter(w => w > 0).length;
+        t.fiabiliteMoyenne = t.fiables
+          ? poids.reduce((a, b) => a + b, 0) / t.fiables : 0;
+        /* Points suivis mis à jour seulement si fiables, sinon
+           recalés sur la prévision MindAR (pas de dérive). */
+        t.points = observes.map((o, i) => poids[i] > 0 ? o
+          : (prevus[i].visible ? [prevus[i].x, prevus[i].y] : null));
+        if (t.fiables < 4) {
+          t.corr.dx *= 0.85; t.corr.dy *= 0.85;
+          t.corr.rotation *= 0.85; t.corr.logEchelle *= 0.85;
+          continue;
+        }
+        const corr = correctionSimilariteV44(
+          prevus.map(p => [p.x, p.y]), observes, poids);
+        if (!corr) continue;
+        /* Bornes strictes : au-delà, c'est un saut MindAR ou un
+           faux suivi, on ne corrige pas (MindAR seul). */
+        if (Math.hypot(corr.dx, corr.dy) > 18 ||
+            Math.abs(corr.rotation) > 0.035 ||
+            corr.echelle < 0.97 || corr.echelle > 1.03) {
+          t.corr.dx *= 0.85; t.corr.dy *= 0.85;
+          t.corr.rotation *= 0.85; t.corr.logEchelle *= 0.85;
+          continue;
+        }
+        const a = 0.3;
+        t.corr.dx += (corr.dx / largV44 - t.corr.dx) * a;
+        t.corr.dy += (corr.dy / largV44 - t.corr.dy) * a;
+        t.corr.rotation += (corr.rotation - t.corr.rotation) * a;
+        t.corr.logEchelle +=
+          (Math.log(corr.echelle) - t.corr.logEchelle) * a;
+      }
+      const tmp = grisPrecV44;
+      grisPrecV44 = grisCurV44;
+      grisCurV44 = tmp && tmp.length === largV44 * hautV44
+        ? tmp : new Uint8ClampedArray(largV44 * hautV44);
+    } catch (err) { /* tracker maison en échec = MindAR seul */ }
+  }
+  /* Applique la correction rigide bornée à la pose affichée :
+     translation dans le plan caméra, inclinaison autour de
+     l'axe de visée (même valeur que les points), échelle
+     uniforme. Retourne le facteur d'échelle à composer. */
+  function appliquerCorrectionV44(e, posAffiche, quatAffiche) {
+    const t = e.trackerV44;
+    if (!t || !sceneEl.camera) return 1;
+    const c = t.corr;
+    if (Math.abs(c.dx) < 1e-5 && Math.abs(c.dy) < 1e-5 &&
+        Math.abs(c.rotation) < 1e-5 &&
+        Math.abs(c.logEchelle) < 1e-5) return 1;
+    const camera = sceneEl.camera;
+    camera.updateMatrixWorld();
+    const el = camera.matrixWorld.elements;
+    const dist = posAffiche.distanceTo(
+      _pCamV44.setFromMatrixPosition(camera.matrixWorld));
+    const tan = Math.tan((camera.fov || 60) * Math.PI / 360);
+    const aspect = camera.aspect || 1;
+    const sx = c.dx * 2 * tan * aspect * dist;
+    const sy = -c.dy * 2 * tan * aspect * dist;
+    posAffiche.x += el[0] * sx + el[4] * sy;
+    posAffiche.y += el[1] * sx + el[5] * sy;
+    posAffiche.z += el[2] * sx + el[6] * sy;
+    if (Math.abs(c.rotation) > 1e-5) {
+      /* Axe de visée caméra = -Z monde ; rotation écran positive
+         (y bas) = rotation positive autour de cet axe. */
+      _pAxe.set(-el[8], -el[9], -el[10]).normalize();
+      _pQuatDelta.setFromAxisAngle(_pAxe, c.rotation);
+      quatAffiche.premultiply(_pQuatDelta).normalize();
+    }
+    return Math.exp(Math.max(-0.03,
+      Math.min(0.03, c.logEchelle)));
+  }
+  /* Suivi image à ~30 Hz : assez pour corriger, sans voler le
+     CPU du tracker MindAR (retard cible 5 ms inchangé). */
+  let dernierTrackerV44 = 0;
+  (function boucleTrackerV44(maintenant) {
+    requestAnimationFrame(boucleTrackerV44);
+    if (maintenant - dernierTrackerV44 < 33) return;
+    dernierTrackerV44 = maintenant;
+    majTrackerV44();
+  })(0);
+
   window.__toileV41 = { appliquerMiroirV39, horizonPredictionV40,
     facteurMouvementV41, alphaStabilisationV41, dansZoneMorteV41,
     stabilisation: () => stabilisationsV41.map(e => ({
@@ -12985,7 +13571,32 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     tracking: '640x360', cibleFps: 120,
     /* [V42] points de suivi compilés dans targets-multi.mind */
     pointsSuivi: { fleurs: [173, 127], origine: [148, 74],
-      avant: { fleurs: [70, 60], origine: [52, 30] } } };
+      avant: { fleurs: [70, 60], origine: [52, 30] } },
+    /* [V43] tracking harmonisé rigide */
+    ratioEchelleV43, confiancePoseV43, alphaHarmoniseV43,
+    harmonise: () => stabilisationsV41.map(e => ({
+      confiance: e.confiance, facteur: e.facteur,
+      vitesseAngulaire: e.velAng,
+      echelleUniforme: Math.exp(e.echLog || 0),
+      suspectes: e.suspectes })),
+    /* [V44] tracker personnalisé distances tous points */
+    matriceDistancesV44, selectionPointsV44,
+    fiabiliteDistancesV44, correctionSimilariteV44,
+    suivrePointLKV44,
+    modelesV44: { fleurs: { points: modelesV44.fleurs.points.length,
+        paires: modelesV44.fleurs.paires,
+        suivis: modelesV44.fleurs.selection.length },
+      origine: { points: modelesV44.origine.points.length,
+        paires: modelesV44.origine.paires,
+        suivis: modelesV44.origine.selection.length } },
+    trackerV44: () => stabilisationsV41.map(e => {
+      const t = etatTrackerV44(e);
+      return { fiables: t.fiables,
+        fiabiliteMoyenne: t.fiabiliteMoyenne,
+        reinits: t.reinits, correction: { ...t.corr } };
+    }) };
+  window.__toileV44 = window.__toileV41;
+  window.__toileV43 = window.__toileV41;
   window.__toileV42 = window.__toileV41;
   window.__toileV40 = window.__toileV41;
   window.__toileV39 = window.__toileV41;
@@ -13240,7 +13851,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=42';
+  const V='?v=44';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
