@@ -12201,11 +12201,24 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    texture) ; ce n'est pas un vrai flou d'obturateur par
    pixel (shader multi-échantillons = plus lourd GPU et
    risqué Safari), c'est une traînée qui masque les paliers.
-   Cache-bust ?v=52. */
+   Cache-bust ?v=52.
+   V53 — RETOUR AU COMPORTEMENT V49 (Maharo : v49 meilleur,
+   v52 taille/inclinaison/mouvements pas assez suivis).
+   Cause : v52 avait supprimé le décor, donc le plafond
+   anti-saut ne se référençait plus qu'à la vitesse affichée
+   passée x0,9, qui décroît toute seule : position et angle
+   traînaient, la taille suivait avec le même alpha lent.
+   V53 restaure le décor v49 (anneau large 55 %, filtre
+   même-vitesse que le tableau, frein confiance décor
+   immobile), retire le renfort/anneau proche v51, garde la
+   fluidité 100/s v46 et le flou de mouvement v50, et donne
+   à l'échelle et à l'inclinaison un suivi rapide en
+   mouvement franc (tau court) sans toucher au repos
+   anti-tremblement. Cache-bust ?v=53. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=52';
+  const V = '?v=53';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12230,7 +12243,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v52 : démarrage…';
+  bandeau.textContent = 'AR v53 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12422,7 +12435,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v52 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v53 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -12748,7 +12761,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v52 : redémarrage — recherche d’un tableau…');
+    dire('AR v53 : redémarrage — recherche d’un tableau…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12756,7 +12769,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v52 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v53 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12781,11 +12794,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v52 : recherche — vise un tableau (un à la fois)', 6000);
+      dire('AR v53 : recherche — vise un tableau (un à la fois)', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v52 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v53 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12804,7 +12817,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v52 : recherche — vise un tableau (un à la fois)', 6000);
+        dire('AR v53 : recherche — vise un tableau (un à la fois)', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12816,7 +12829,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v52 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v53 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -13081,6 +13094,24 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dt = Math.min(100, Math.max(0, dtMs || 0)) / 1000;
     return vitesseMaxAfficheV48(vitesseCamera) * dt;
   }
+  /* [V53-TESTABLE] Taille + inclinaison suivent le tableau :
+     en mouvement franc, échelle et angle ont leur propre tau
+     court (12-14 ms) au lieu du tau position modulé par la
+     confiance, sinon la taille de l'AR traîne derrière le
+     tableau quand on approche/recule et l'inclinaison arrive
+     en retard. Au repos (facteur 0), tau 90 ms = même
+     anti-tremblement qu'avant, rien ne bouge plus. */
+  function suiviEchelleAngleV53(facteur, dtMs, alphaBase,
+      confiance) {
+    const f = Math.min(1, Math.max(0, facteur || 0));
+    const conf = Math.max(confiance == null ? 1 : confiance,
+      0.6);
+    const alphaEchelle = Math.max(alphaBase || 0,
+      alphaTempsV45(dtMs, 90 - 78 * f) * conf);
+    const alphaAngle = Math.max(alphaBase || 0,
+      alphaTempsV45(dtMs, 90 - 76 * f) * conf);
+    return { alphaEchelle, alphaAngle };
+  }
   /* Cohérence du contexte : déplacements des points autour du
      tableau. Médiane = mouvement caméra dominant ; cohérence =
      part des points à moins de 2 px de la médiane. Contexte
@@ -13121,7 +13152,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   }
   function dansAnneauContexteV48(x, y, boite) {
     if (!boite) return false;
-    const { mx, my, ix, iy } = margesAnneauProcheV51(boite);
+    /* [V53] Anneau large v49 restauré (55 % / marge 8 %) :
+       l'anneau proche v51 puis la suppression v52 ont
+       dégradé le suivi, Maharo préfère le comportement v49. */
+    const mx = boite.larg * 0.55, my = boite.haut * 0.55;
+    const ix = boite.larg * 0.08, iy = boite.haut * 0.08;
     const dansExterieur = x >= boite.x0 - mx && x <= boite.x1 + mx &&
       y >= boite.y0 - my && y <= boite.y1 + my;
     const dansTableau = x >= boite.x0 - ix && x <= boite.x1 + ix &&
@@ -13561,14 +13596,20 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       }
       const innovationAngle = _pQuatAffiche.angleTo(_pQuat);
       e.confiance = confiancePoseV43(innovationPos, innovationAngle);
-      /* [V52] Tracking TABLEAU UNIQUEMENT : décor/contexte
-         supprimé (il dégradait le suivi). Aucun renfort ni
-         frein décor ; confiance = pose tableau seule.
-         Anti-saut conservé, plafond basé uniquement sur la
-         vitesse affichée passée (contexteFiableV48 = false). */
-      e.contexteV48 = null;
-      const ctxV48 = null;
-      const contexteFiableV48 = false;
+      /* [V53] Décor v49 restauré : si le décor filtré
+         même-vitesse dit caméra quasi immobile mais que la
+         pose brute innove fort, faux matching, confiance
+         réduite. Et surtout le plafond anti-saut ci-dessous
+         retrouve la vraie vitesse caméra du décor au lieu de
+         la seule vitesse affichée passée qui décroît (cause
+         du retard taille/inclinaison en v52). */
+      const ctxV48 = e.contexteV48;
+      const contexteFiableV48 = !!(ctxV48 && ctxV48.nb >= 5 &&
+        ctxV48.coherence >= 0.5);
+      if (contexteFiableV48 && ctxV48.vitesse < 0.05 &&
+          innovationPos > 0.03) {
+        e.confiance *= 0.5;
+      }
       /* [V48] Pose affichée précédente : référence du plafond
          anti-saut appliqué après le suivi, quel que soit le
          branchement (suivi, suspecte, recalage). */
@@ -13625,9 +13666,19 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
             _pQuatAffiche.set(-_pQuatAffiche.x, -_pQuatAffiche.y,
               -_pQuatAffiche.z, -_pQuatAffiche.w);
           }
-          e.quat.slerp(_pQuatAffiche, alpha).normalize();
+          /* [V53] Inclinaison + taille en suivi rapide en
+             mouvement franc : la taille de l'AR suit la taille
+             du tableau (approche/recule) et l'angle suit la
+             caméra, sans retard d'alpha position/confiance. */
+          const suiviV53 = suiviEchelleAngleV53(e.facteur,
+            dtFrame, alpha, e.confiance);
+          e.alphaAngleV53 = suiviV53.alphaAngle;
+          e.alphaEchelleV53 = suiviV53.alphaEchelle;
+          e.quat.slerp(_pQuatAffiche,
+            suiviV53.alphaAngle).normalize();
           const ratio = ratioEchelleV43(e.echBase, _pEch);
-          e.echLog += (Math.log(ratio) - e.echLog) * alpha;
+          e.echLog += (Math.log(ratio) - e.echLog) *
+            suiviV53.alphaEchelle;
           const facteurEch = Math.exp(e.echLog);
           e.ech.set(e.echBase.x * facteurEch,
             e.echBase.y * facteurEch, e.echBase.z * facteurEch);
@@ -13648,7 +13699,13 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       {
         const vitCamV48 = Math.max(
           contexteFiableV48 ? ctxV48.vitesse : 0,
-          e.vitesseAffiche * 0.9);
+          e.vitesseAffiche * 0.9,
+          /* [V53] Vraie accélération caméra vue par la pose
+             brute cohérente en mouvement franc : relève le
+             plafond même si le décor est momentanément
+             incohérent, sinon le calque traîne (v52). Au repos
+             facteur 0, aucun relèvement, anti-saut intact. */
+          e.vel.length() * e.facteur * 0.85);
         const multV48 = e.recalageV48 ? 4 : 1;
         const pasMax = pasMaxV48(vitCamV48, dtFrame) * multV48;
         _pDelta.copy(e.pos).sub(_posPrecV48);
@@ -13660,7 +13717,8 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         }
         const angCamV48 = Math.max(
           contexteFiableV48 ? (ctxV48.vitesseAng || 0) : 0,
-          e.velAngAffiche * 0.9);
+          e.velAngAffiche * 0.9,
+          e.velAng * e.facteur * 0.85); /* [V53] idem angle */
         const angMax = angleMaxAfficheV48(angCamV48) *
           Math.min(100, Math.max(0, dtFrame)) / 1000 * multV48;
         const angReel = _quatPrecV48.angleTo(e.quat);
@@ -14051,13 +14109,13 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
      la vitesse affichée passée (plafond quand même actif). */
   function detecterContexteV48(gris, boite, existants, rejetsV49, ageV49) {
     const candidats = [];
-    const { mx, my } = margesAnneauProcheV51(boite);
+    const mx = boite.larg * 0.55, my = boite.haut * 0.55;
     const x0 = Math.max(6, Math.floor(boite.x0 - mx));
     const x1 = Math.min(largV44 - 7, Math.ceil(boite.x1 + mx));
     const y0 = Math.max(6, Math.floor(boite.y0 - my));
     const y1 = Math.min(hautV44 - 7, Math.ceil(boite.y1 + my));
-    for (let y = y0; y <= y1; y += 3) {
-      for (let x = x0; x <= x1; x += 3) {
+    for (let y = y0; y <= y1; y += 4) {
+      for (let x = x0; x <= x1; x += 4) {
         if (!dansAnneauContexteV48(x, y, boite)) continue;
         const i = y * largV44 + x;
         const gx = gris[i + 1] - gris[i - 1];
@@ -14070,8 +14128,8 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     candidats.sort((a, b) => b.score - a.score);
     const choisis = existants ? [...existants] : [];
     for (const c of candidats) {
-      if (choisis.length >= 12) break; /* [V51] proche seulement, moins de calcul */
-      if (choisis.some(p => Math.hypot(p[0] - c.x, p[1] - c.y) < 10)) {
+      if (choisis.length >= 18) break; /* [V53] décor v49 restauré */
+      if (choisis.some(p => Math.hypot(p[0] - c.x, p[1] - c.y) < 14)) {
         continue;
       }
       /* [V49] Endroit d'un point supprimé pour vitesse
@@ -14104,7 +14162,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       p[1] < hautV44 - 7 && dansAnneauContexteV48(p[0], p[1], boite));
     ctx.rejetsV49 = (ctx.rejetsV49 || [])
       .filter(r => ctx.age - r.age <= 45);
-    if (ctx.points.length < 8 || ctx.age % 90 === 0) {
+    if (ctx.points.length < 12 || ctx.age % 90 === 0) {
       ctx.points = detecterContexteV48(grisCurV44, boite,
         ctx.age % 90 === 0 ? [] : ctx.points,
         ctx.rejetsV49, ctx.age);
@@ -14153,11 +14211,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
        pas encore filtré. */
     ctx.coherence = filtreV49.referenceFiable
       ? coh.coherence : 0;
-    /* [V51] Renfort surface même niveau + marge anneau (px). */
-    ctx.renfortV51 = renfortSurfaceV51(coh.nb, ctx.coherence,
-      filtreV49.referenceFiable);
-    ctx.margeV51 = Math.round(
-      margesAnneauProcheV51(boite).mx * 10) / 10;
+    /* [V53] Renfort v51 retiré : comportement v49, le décor
+       sert au plafond anti-saut et au frein confiance, pas à
+       relever la confiance. */
+    ctx.renfortV51 = 0;
+    ctx.margeV51 = Math.round(boite.larg * 0.55 * 10) / 10;
     if (coh.nb >= 4 && dtMs > 0 && filtreV49.referenceFiable) {
       /* px/s rapportés à la largeur du tableau = unités pose/s,
          même échelle que e.vel / le plafond anti-saut. */
@@ -14229,8 +14287,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
           t.points = prevus.map(p => p.visible ? [p.x, p.y] : null);
           t.age = 0; t.reinits++;
           t.fiables = t.points.filter(Boolean).length;
-          /* [V52] Décor supprimé : aucun tracking hors tableau. */
-          e.contexteV48 = null;
+          /* [V53] Décor v49 restauré : détecté mais non
+             vérifié tant qu'il n'y a pas de vitesse tableau
+             mesurée (référence null = non utilisé). */
+          try { majContexteV48(e, prevus, dtTrackerV48, null); }
+          catch (errCtx) { /* contexte en échec = plafond seul */ }
           continue;
         }
         t.age++;
@@ -14250,9 +14311,14 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         const fiab = fiabiliteDistancesV44(
           prevus.map(p => [p.x, p.y]), observes, ok);
         const poids = fiab.map(f => f.fiable ? f.score : 0);
-        /* [V52] Décor supprimé : seuls les points du tableau
-           (tracker distances tous points) sont suivis. */
-        e.contexteV48 = null;
+        /* [V53] Décor v49 restauré : référence vitesse
+           tableau = points de track fiables avant->après,
+           décor autour filtré même-vitesse (gardé/supprimé). */
+        const referenceV49 = referenceVitesseTableauV49(
+          t.points, observes, poids);
+        try {
+          majContexteV48(e, prevus, dtTrackerV48, referenceV49);
+        } catch (errCtx) { /* contexte en échec = plafond seul */ }
         t.fiables = poids.filter(w => w > 0).length;
         t.fiabiliteMoyenne = t.fiables
           ? poids.reduce((a, b) => a + b, 0) / t.fiables : 0;
@@ -14496,6 +14562,27 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     vitesseAffiche: Math.round(e.vitesseAffiche * 1000) / 1000,
     sautsBloques: e.sautsBloquesV48 }));
   window.__toileV52 = window.__toileV41;
+  /* [V53] Retour comportement v49 + taille/inclinaison. */
+  window.__toileV41.suiviEchelleAngleV53 =
+    suiviEchelleAngleV53;
+  window.__toileV41.suiviV53 = () =>
+    stabilisationsV41.map(e => ({
+      decorActif: true,
+      pointsDecor: e.contexteV48 ? e.contexteV48.nb : 0,
+      coherenceDecor: e.contexteV48
+        ? Math.round(e.contexteV48.coherence * 100) / 100 : 0,
+      vitesseCameraDecor: e.contexteV48
+        ? Math.round(e.contexteV48.vitesse * 1000) / 1000 : 0,
+      alphaEchelle: Math.round((e.alphaEchelleV53 || 0) *
+        1000) / 1000,
+      alphaAngle: Math.round((e.alphaAngleV53 || 0) *
+        1000) / 1000,
+      facteurEchelle: Math.round(Math.exp(e.echLog) *
+        1000) / 1000,
+      vitesseAffiche: Math.round(e.vitesseAffiche *
+        1000) / 1000,
+      sautsBloques: e.sautsBloquesV48 }));
+  window.__toileV53 = window.__toileV41;
   window.__toileV45 = window.__toileV41;
   window.__toileV44 = window.__toileV41;
   window.__toileV43 = window.__toileV41;
@@ -14753,7 +14840,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=52';
+  const V='?v=53';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
