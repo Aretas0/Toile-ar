@@ -12001,6 +12001,323 @@ document.addEventListener('click',e=>{
 construireModesV17();
 normaliserBadgesV21();
 
+
+/* [V63] GALERIE PERSISTANTE APRÈS RAFRAÎCHISSEMENT (Maharo : après
+   refresh / redémarrage, les anciens médias sont là mais clic =
+   image noire et vidéos illisibles).
+   Cause : la galerie stockait les Blob tels quels, tous dans UN
+   seul enregistrement IndexedDB 'tout' (avec orig/court en double),
+   réécrit en entier à chaque sauvegarde, erreurs avalées en
+   silence. Sur Safari iPhone, un Blob rangé dans IndexedDB peut
+   revenir illisible après redémarrage (fichier de soutien perdu /
+   type perdu) alors que la vignette dataURL, elle, survit : la
+   galerie s'affiche, le clic ouvre un fichier mort = noir.
+   V63, sans toucher à l'origine ni au tracking :
+   - chaque média est stocké en ArrayBuffer + type, un
+     enregistrement par fichier (b/court/orig/court0), plus un
+     index de métadonnées sans les fichiers ; on ne réécrit que
+     les fichiers changés, l'index est écrit en dernier ;
+   - au chargement, réparation : l'index V63 fait foi (les
+     suppressions ne ressuscitent plus depuis l'ancien 'tout'),
+     chaque fichier est validé (taille + en-tête), le type est
+     réinféré si perdu, les URL blob sont régénérées, les
+     vignettes manquantes sont refaites ;
+   - migration douce : sans index V63, les médias hérités sont
+     validés puis convertis ; un fichier déjà mort avant V63 ne
+     peut pas être ressuscité, il reste affiché en vignette avec
+     un message clair au lieu d'un écran noir ;
+   - viewer : erreur de lecture (fichier mort ou format que
+     Safari ne lit pas, ex. webm) = vignette + message, jamais
+     de noir silencieux. */
+const V63_INDEX='v63:index';
+let v63Pret=false,v63Queue=Promise.resolve(),v63Erreur=null,
+  v63Illisibles=0,v63Repares=0,v63Migres=0;
+const v63Sauves=new Map(),v63Jetons=new WeakMap();
+let v63CompteurJeton=0;
+function jetonV63(blob){
+  let j=v63Jetons.get(blob);
+  if(!j){j='j'+(++v63CompteurJeton);v63Jetons.set(blob,j)}
+  return j;
+}
+/* [V63-TESTABLE] Type réinféré depuis l'en-tête du fichier quand
+   IndexedDB a perdu le type MIME (media() créait alors un <img>
+   pour une vidéo = écran noir). */
+function typeDepuisEnteteV63(o){
+  if(!o||o.length<4)return'';
+  const eq=(pos,vals)=>vals.every((v,k)=>o[pos+k]===v);
+  const txt=(pos,n)=>String.fromCharCode(...o.slice(pos,pos+n));
+  if(eq(0,[0xFF,0xD8,0xFF]))return'image/jpeg';
+  if(eq(0,[0x89,0x50,0x4E,0x47]))return'image/png';
+  if(txt(0,4)==='GIF8')return'image/gif';
+  if(txt(0,4)==='RIFF'&&txt(8,4)==='WEBP')return'image/webp';
+  if(eq(0,[0x1A,0x45,0xDF,0xA3]))return'video/webm';
+  if(txt(4,4)==='ftyp'){
+    const marque=txt(8,4);
+    if(marque.startsWith('heic')||marque.startsWith('heix')||
+       marque.startsWith('mif1')||marque.startsWith('msf1'))
+      return'image/heic';
+    if(marque.startsWith('qt'))return'video/quicktime';
+    return'video/mp4';
+  }
+  return'';
+}
+async function enteteV63(blob){
+  try{
+    const buf=await blob.slice(0,16).arrayBuffer();
+    return new Uint8Array(buf);
+  }catch(e){return null}
+}
+/* Fichier lisible = taille > 0, en-tête récupérable et non nul.
+   Un Blob mort revenu d'IndexedDB échoue ici ou rend des zéros. */
+async function fichierLisibleV63(blob){
+  if(!blob||!blob.size)return false;
+  const o=await enteteV63(blob);
+  return !!o&&o.length>0&&o.some(v=>v!==0);
+}
+async function normaliserFichierV63(p,champ){
+  const blob=p[champ];
+  if(!blob||!blob.size){p[champ]=blob||null;return false}
+  const o=await enteteV63(blob);
+  if(!o||!o.length||!o.some(v=>v!==0))return false;
+  const type=typeDepuisEnteteV63(o);
+  if(type&&blob.type!==type){
+    /* type perdu ou faux : on réemballe les mêmes octets */
+    try{
+      const buf=await blob.arrayBuffer();
+      if(buf.byteLength!==blob.size)return false;
+      p[champ]=new Blob([buf],{type});
+      v63Repares++;
+    }catch(e){return false}
+  }
+  return true;
+}
+async function sauverPrisesV63(){
+  const items=[];
+  for(const p of prises){
+    assurerIdMediaV21(p,true);
+    const champs={};
+    for(const champ of['b','court','orig','court0']){
+      const blob=p[champ];
+      if(!blob||!blob.size||p._illisibleV63&&champ==='b'){
+        champs[champ]=blob&&blob.size?
+          {cle:null,type:blob.type||'',size:blob.size}:null;
+        continue;
+      }
+      const cle='v63:blob:'+p.idMedia+':'+champ;
+      const sig=blob.size+':'+(blob.type||'')+':'+jetonV63(blob);
+      if(v63Sauves.get(cle)!==sig){
+        try{
+          const buf=await blob.arrayBuffer();
+          if(buf.byteLength!==blob.size)
+            throw new Error('lecture incomplète '+champ);
+          await idbPut('prises',cle,
+            {type:blob.type||'',size:blob.size,buf});
+          v63Sauves.set(cle,sig);
+        }catch(e){
+          v63Erreur='sauvegarde '+champ+' : '+
+            ((e&&e.message)||e);
+          champs[champ]={cle:null,type:blob.type||'',
+            size:blob.size};
+          continue;
+        }
+      }
+      champs[champ]={cle,type:blob.type||'',size:blob.size};
+    }
+    items.push({idMedia:p.idMedia,sigEdition:p.sigEdition||null,
+      date:p.date||null,d:p.d||null,od:p.od||null,
+      a:p.a??null,z:p.z??null,ok:!!p.ok,sel:!!p.sel,fav:!!p.fav,
+      thumb:p.thumb||null,canvasBlanc:!!p.canvasBlanc,
+      exporteAuto:p.exporteAuto||null,nom:p.nom||null,
+      _tempEdition:!!p._tempEdition,
+      _sigEdition:p._sigEdition||null,
+      illisible:!!p._illisibleV63,champs});
+  }
+  /* index en dernier : il ne référence que des fichiers déjà écrits */
+  await idbPut('prises',V63_INDEX,{t:Date.now(),items});
+  v63Erreur=null;
+}
+function planifierSauveV63(){
+  v63Queue=v63Queue.then(async()=>{
+    /* avant la réparation initiale, ne pas figer un état hérité
+       non validé (fichiers morts) dans l'index V63 */
+    for(let n=0;n<100&&!v63Pret;n++)await attendre(100);
+    await sauverPrisesV63();
+  }).catch(e=>{v63Erreur=(e&&e.message)||String(e)});
+  return v63Queue;
+}
+/* sauverPrises devient la sauvegarde V63 (ArrayBuffer par média) ;
+   tous les appels existants en profitent, erreurs visibles via
+   __toileV63 au lieu d'être avalées. */
+sauverPrises=function(){return planifierSauveV63()};
+async function chargerFichierV63(ref){
+  if(!ref||!ref.cle)return null;
+  try{
+    const rec=await idbGet('prises',ref.cle);
+    if(!rec||!rec.buf)return null;
+    const blob=new Blob([rec.buf],
+      {type:ref.type||rec.type||''});
+    if(ref.size&&blob.size!==ref.size)return null;
+    /* déjà sauvé tel quel : ne pas le réécrire au prochain save */
+    v63Jetons.set(blob,ref.cle);
+    v63Sauves.set(ref.cle,
+      blob.size+':'+(blob.type||'')+':'+ref.cle);
+    return blob;
+  }catch(e){return null}
+}
+async function reparerGalerieV63(){
+  /* laisser le chargement hérité ('tout') se terminer */
+  for(let n=0;n<40&&!prises.length;n++)await attendre(100);
+  let index=null;
+  try{index=await idbGet('prises',V63_INDEX)}catch(e){}
+  const items=index&&Array.isArray(index.items)?index.items:null;
+  if(items&&items.length){
+    const existantes=prises.slice();
+    const trouve=(rec)=>existantes.find(p=>
+      (rec.idMedia&&p.idMedia===rec.idMedia)||
+      (rec.sigEdition&&p.sigEdition===rec.sigEdition)||
+      (rec.date&&p.date===rec.date&&p.b&&rec.champs&&
+       rec.champs.b&&p.b.size===rec.champs.b.size));
+    const reconstruites=[];
+    for(const rec of items){
+      const p=trouve(rec)||{};
+      for(const champ of['b','court','orig','court0']){
+        const blob=await chargerFichierV63(
+          rec.champs&&rec.champs[champ]);
+        if(blob)p[champ]=blob;
+        else if(champ==='b'&&!(p.b&&p.b.size))p.b=null;
+      }
+      Object.assign(p,{idMedia:rec.idMedia,
+        sigEdition:rec.sigEdition||p.sigEdition||null,
+        date:rec.date||p.date||null,d:rec.d,od:rec.od,
+        a:rec.a,z:rec.z,ok:!!rec.ok,sel:!!rec.sel,fav:!!rec.fav,
+        thumb:rec.thumb||p.thumb||null,
+        canvasBlanc:!!rec.canvasBlanc,
+        exporteAuto:rec.exporteAuto||null,nom:rec.nom||null,
+        _tempEdition:!!rec._tempEdition,
+        _sigEdition:rec._sigEdition||null,
+        _illisibleV63:!!rec.illisible});
+      reconstruites.push(p);
+    }
+    /* médias ajoutés après le dernier index : on les garde ;
+       les autres absents de l'index = supprimés, pas ressuscités */
+    for(const p of existantes){
+      if(reconstruites.includes(p))continue;
+      if(p.date&&index.t&&p.date>index.t)reconstruites.unshift(p);
+    }
+    const sigSrc=src&&src.p?sigPrise(src.p):null;
+    prises=reconstruites;
+    if(src&&sigSrc){
+      const n=prises.findIndex(p=>sigPrise(p)===sigSrc);
+      if(n>=0){src.p=prises[n];src.index=n}
+    }
+    if(i>=prises.length)i=Math.max(0,prises.length-1);
+  }else if(prises.length){
+    v63Migres=prises.length; /* première migration depuis 'tout' */
+  }
+  /* validation + type + URL fraîche + vignette, média par média */
+  v63Illisibles=0;
+  for(const p of prises){
+    assurerIdMediaV21(p,true);
+    const okB=await normaliserFichierV63(p,'b');
+    for(const champ of['court','orig','court0'])
+      if(p[champ])await normaliserFichierV63(p,champ);
+    p._illisibleV63=!okB;
+    if(!okB)v63Illisibles++;
+    if(p.b&&p.b.size){
+      try{if(p.url)URL.revokeObjectURL(p.url)}catch(e){}
+      p.url=URL.createObjectURL(p.b);
+    }
+    if(okB&&!p.thumb)genererThumb(p);
+  }
+  const photo=prises.find(p=>!p._illisibleV63&&p.b&&
+    !p.b.type.startsWith('video'));
+  if(photo)$('mini').style.backgroundImage='url('+photo.url+')';
+  v63Pret=true;
+  try{await sauverPrisesV63()}catch(e){
+    v63Erreur=(e&&e.message)||String(e)}
+  if(navigator.storage&&navigator.storage.persist)
+    navigator.storage.persist().catch(()=>{});
+  /* rafraîchir l'écran déjà restauré avec les fichiers réparés */
+  try{
+    if(!$('galerie').hidden)galerie();
+    else if(!$('plein').hidden&&prises.length)voir(i);
+  }catch(e){}
+  if(v63Illisibles)info(v63Illisibles+
+    ' ancien(s) média(s) illisible(s) : vignette conservée, '+
+    'réimporte le fichier pour le récupérer');
+}
+/* Viewer : jamais de noir silencieux. Fichier mort ou format non
+   lu par Safari (ex. webm) = vignette + message clair. */
+const voirOrigV63=voir;
+voir=function(n){
+  voirOrigV63(n);
+  const p=prises[i],m=grand.firstElementChild;
+  if(!p||!m)return;
+  const secours=()=>{
+    if(m.dataset.secoursV63||!m.isConnected)return;
+    m.dataset.secoursV63='1';
+    if(m.tagName==='VIDEO'){try{m.pause()}catch(e){}}
+    if(p.thumb){
+      const img=document.createElement('img');
+      img.src=p.thumb;img.alt='';img.draggable=false;
+      img.style.cssText=m.style.cssText;
+      m.replaceWith(img);
+    }
+    $('barre').hidden=true;
+    info('Média illisible sur cet appareil : '+
+      'vignette affichée, réimporte ou télécharge le fichier');
+  };
+  m.addEventListener('error',secours,{once:true});
+  if(p._illisibleV63){secours();return}
+  if(m.tagName==='VIDEO')setTimeout(()=>{
+    if(m.isConnected&&m.networkState===3)secours();
+  },2500);
+};
+/* Galerie : cellules sans vignette = URL fraîche, jamais l'URL
+   blob révoquée par un voir() précédent. */
+const galerieOrigV63=galerie;
+galerie=function(){
+  galerieOrigV63();
+  [...grille.children].forEach((cellule,n)=>{
+    const p=prises[n];if(!p)return;
+    const m=cellule.firstElementChild;
+    if(!m||(p.thumb&&m.tagName==='IMG'&&m.src===p.thumb))return;
+    if(p._illisibleV63){
+      if(p.thumb&&m.tagName!=='IMG'){
+        const img=document.createElement('img');
+        img.src=p.thumb;img.alt='';img.draggable=false;
+        img.onclick=()=>voir(n);m.replaceWith(img);
+      }
+      cellule.title='Média illisible : réimporte le fichier';
+      return;
+    }
+    if(p.b&&p.b.size&&m.src!==p.url){
+      try{if(p.url)URL.revokeObjectURL(p.url)}catch(e){}
+      p.url=URL.createObjectURL(p.b);
+      m.src=p.url;
+      if(m.tagName==='VIDEO'){
+        const lire=m.play();if(lire&&lire.catch)lire.catch(()=>{});
+      }
+    }
+  });
+};
+addEventListener('pagehide',()=>{planifierSauveV63()});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)planifierSauveV63();
+});
+window.__toileV63={
+  typeDepuisEnteteV63,fichierLisibleV63,
+  galerieV63:()=>({pret:v63Pret,medias:prises.length,
+    illisibles:v63Illisibles,repares:v63Repares,
+    migres:v63Migres,erreur:v63Erreur,
+    types:prises.map(p=>p.b?p.b.type:null)}),
+  sauver:()=>planifierSauveV63(),
+  reparer:()=>reparerGalerieV63()
+};
+reparerGalerieV63().catch(e=>{
+  v63Pret=true;v63Erreur=(e&&e.message)||String(e);
+});
+
 window.__toileV21={texteDureeV21,pageAuRechargementV21,
  doitMettreAJourMemeMediaV21,planDedoublonnageV21,dureeFrameV21,
  tempsFrameV21,frameAuTempsV21,dedoublonnerGalerieV21,
@@ -12326,11 +12643,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    vidéo opaque 2 x 1,054285714, origine échelle 2/2/1.
    Contrepartie assumée : décalage proportionnel jusqu'à
    ~50 % au bord, éléments très au-delà du tableau.
-   Cache-bust ?v=62. */
+   Cache-bust ?v=63. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=62';
+  const V = '?v=63';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12355,7 +12672,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v62 : démarrage…';
+  bandeau.textContent = 'AR v63 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12565,7 +12882,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v62 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v63 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -12891,7 +13208,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v62 : redémarrage — recherche d’un tableau…');
+    dire('AR v63 : redémarrage — recherche d’un tableau…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12899,7 +13216,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v62 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v63 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12924,11 +13241,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v62 : recherche — vise un tableau (un à la fois)', 6000);
+      dire('AR v63 : recherche — vise un tableau (un à la fois)', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v62 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v63 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12947,7 +13264,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v62 : recherche — vise un tableau (un à la fois)', 6000);
+        dire('AR v63 : recherche — vise un tableau (un à la fois)', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12959,7 +13276,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v62 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v63 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -14854,7 +15171,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=62';
+  const V='?v=63';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
