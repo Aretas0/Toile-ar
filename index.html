@@ -12201,11 +12201,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    texture) ; ce n'est pas un vrai flou d'obturateur par
    pixel (shader multi-échantillons = plus lourd GPU et
    risqué Safari), c'est une traînée qui masque les paliers.
-   Cache-bust ?v=50. */
+   Cache-bust ?v=51. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=50';
+  const V = '?v=51';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12230,7 +12230,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v50 : démarrage…';
+  bandeau.textContent = 'AR v51 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12422,7 +12422,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v50 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v51 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -12748,7 +12748,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v50 : redémarrage — recherche d’un tableau…');
+    dire('AR v51 : redémarrage — recherche d’un tableau…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12756,7 +12756,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v50 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v51 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12781,11 +12781,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v50 : recherche — vise un tableau (un à la fois)', 6000);
+      dire('AR v51 : recherche — vise un tableau (un à la fois)', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v50 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v51 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12804,7 +12804,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v50 : recherche — vise un tableau (un à la fois)', 6000);
+        dire('AR v51 : recherche — vise un tableau (un à la fois)', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12816,7 +12816,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v50 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v51 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -13102,12 +13102,26 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     return { nb: deplacements.length, medianX: mx, medianY: my,
       coherence: bons / deplacements.length };
   }
-  /* Anneau contexte : dans la boîte élargie autour du tableau,
-     mais HORS du tableau lui-même (marge intérieure 8 %). */
+  /* [V51-TESTABLE] Anneau PROCHE du tableau : quelques
+     pixels / centimètres autour du bord seulement (10 % de la
+     taille du tableau, borné 4-18 px sur la toile 256), plus
+     le décor lointain (avant : 55 %, meubles/mur loin, autre
+     profondeur, parallaxe qui polluait le tracking). Un point
+     si proche du bord est sur la même surface / au même
+     niveau que le tableau (cadre, mur juste autour) : son
+     déplacement doit suivre celui du tableau, sinon le filtre
+     même-vitesse v49 le supprime. Marge intérieure réduite à
+     2 % : on colle au bord sans prendre les points du tableau. */
+  function margesAnneauProcheV51(boite) {
+    const borne = v => Math.min(18, Math.max(4, v));
+    return { mx: borne((boite.larg || 0) * 0.10),
+      my: borne((boite.haut || 0) * 0.10),
+      ix: Math.max(1, (boite.larg || 0) * 0.02),
+      iy: Math.max(1, (boite.haut || 0) * 0.02) };
+  }
   function dansAnneauContexteV48(x, y, boite) {
     if (!boite) return false;
-    const mx = boite.larg * 0.55, my = boite.haut * 0.55;
-    const ix = boite.larg * 0.08, iy = boite.haut * 0.08;
+    const { mx, my, ix, iy } = margesAnneauProcheV51(boite);
     const dansExterieur = x >= boite.x0 - mx && x <= boite.x1 + mx &&
       y >= boite.y0 - my && y <= boite.y1 + my;
     const dansTableau = x >= boite.x0 - ix && x <= boite.x1 + ix &&
@@ -13192,6 +13206,26 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (!rejets) return false;
     return rejets.some(r => age - r.age <= 45 &&
       Math.hypot(r.x - x, r.y - y) < 10);
+  }
+  /* [V51-TESTABLE] Renfort surface même niveau : des points
+     proches du bord, gardés par le filtre même-vitesse v49 et
+     cohérents entre eux, prouvent que la surface autour du
+     tableau bouge comme le tableau -> la pose est renforcée
+     (confiance relevée, suivi moins hésitant). Pas de points
+     proches fiables (mur uni, tableau plein cadre) = renfort
+     0, comportement v50 inchangé, aucune casse. Innovation
+     énorme (> 0,09) jamais renforcée : un vrai faux matching
+     reste rejeté, le renfort ne force pas un saut. */
+  function renfortSurfaceV51(nb, coherence, referenceFiable) {
+    if (!referenceFiable || nb < 4 || coherence < 0.5) return 0;
+    return Math.min(1, 0.5 * Math.min(1, nb / 10) +
+      0.5 * coherence);
+  }
+  function confianceRenforceeV51(confiance, renfort,
+      innovationPos) {
+    const c = confiance == null ? 1 : confiance;
+    if (!(renfort > 0) || (innovationPos || 0) > 0.09) return c;
+    return Math.max(c, Math.min(0.85, c + 0.35 * renfort));
   }
   /* [V41-STABILISATION] Pose affichée S lissée adaptativement,
      ancre MindAR P brute. Correction locale P^-1 * S appliquée
@@ -13532,8 +13566,14 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
          fort, c'est un faux matching, pas un vrai mouvement :
          confiance encore réduite. */
       const ctxV48 = e.contexteV48;
-      const contexteFiableV48 = ctxV48 && ctxV48.nb >= 5 &&
+      /* [V51] Anneau proche = moins de points, seuil 4. */
+      const contexteFiableV48 = ctxV48 && ctxV48.nb >= 4 &&
         ctxV48.coherence >= 0.5;
+      /* [V51] Surface proche même niveau cohérente : pose
+         renforcée (avant le frein décor-immobile ci-dessous,
+         qui reste prioritaire en cas de faux matching). */
+      e.confiance = confianceRenforceeV51(e.confiance,
+        ctxV48 ? ctxV48.renfortV51 || 0 : 0, innovationPos);
       if (contexteFiableV48 && ctxV48.vitesse < 0.05 &&
           innovationPos > 0.03) {
         e.confiance *= 0.5;
@@ -14009,9 +14049,10 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     }
     return sortie;
   }
-  /* [V48-CONTEXTE] Tracking AUTOUR du tableau : points de
-     décor (mur, cadre, meubles) détectés en anneau autour de
-     la boîte projetée du tableau, suivis en Lucas-Kanade.
+  /* [V48-CONTEXTE] [V51] Tracking PROCHE du tableau : points
+     de surface (cadre, mur juste autour) détectés en anneau
+     étroit au bord de la boîte projetée, suivis en
+     Lucas-Kanade. Décor lointain abandonné (parallaxe).
      Leur déplacement médian = mouvement caméra réel, qui
      positionne/ajuste le calque : plafond anti-saut (vitesse
      caméra lente = calque lent) + confiance de pose. Mur uni
@@ -14019,13 +14060,13 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
      la vitesse affichée passée (plafond quand même actif). */
   function detecterContexteV48(gris, boite, existants, rejetsV49, ageV49) {
     const candidats = [];
-    const mx = boite.larg * 0.55, my = boite.haut * 0.55;
+    const { mx, my } = margesAnneauProcheV51(boite);
     const x0 = Math.max(6, Math.floor(boite.x0 - mx));
     const x1 = Math.min(largV44 - 7, Math.ceil(boite.x1 + mx));
     const y0 = Math.max(6, Math.floor(boite.y0 - my));
     const y1 = Math.min(hautV44 - 7, Math.ceil(boite.y1 + my));
-    for (let y = y0; y <= y1; y += 4) {
-      for (let x = x0; x <= x1; x += 4) {
+    for (let y = y0; y <= y1; y += 3) {
+      for (let x = x0; x <= x1; x += 3) {
         if (!dansAnneauContexteV48(x, y, boite)) continue;
         const i = y * largV44 + x;
         const gx = gris[i + 1] - gris[i - 1];
@@ -14038,8 +14079,8 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     candidats.sort((a, b) => b.score - a.score);
     const choisis = existants ? [...existants] : [];
     for (const c of candidats) {
-      if (choisis.length >= 18) break;
-      if (choisis.some(p => Math.hypot(p[0] - c.x, p[1] - c.y) < 14)) {
+      if (choisis.length >= 12) break; /* [V51] proche seulement, moins de calcul */
+      if (choisis.some(p => Math.hypot(p[0] - c.x, p[1] - c.y) < 10)) {
         continue;
       }
       /* [V49] Endroit d'un point supprimé pour vitesse
@@ -14072,7 +14113,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       p[1] < hautV44 - 7 && dansAnneauContexteV48(p[0], p[1], boite));
     ctx.rejetsV49 = (ctx.rejetsV49 || [])
       .filter(r => ctx.age - r.age <= 45);
-    if (ctx.points.length < 12 || ctx.age % 90 === 0) {
+    if (ctx.points.length < 8 || ctx.age % 90 === 0) {
       ctx.points = detecterContexteV48(grisCurV44, boite,
         ctx.age % 90 === 0 ? [] : ctx.points,
         ctx.rejetsV49, ctx.age);
@@ -14121,6 +14162,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
        pas encore filtré. */
     ctx.coherence = filtreV49.referenceFiable
       ? coh.coherence : 0;
+    /* [V51] Renfort surface même niveau + marge anneau (px). */
+    ctx.renfortV51 = renfortSurfaceV51(coh.nb, ctx.coherence,
+      filtreV49.referenceFiable);
+    ctx.margeV51 = Math.round(
+      margesAnneauProcheV51(boite).mx * 10) / 10;
     if (coh.nb >= 4 && dtMs > 0 && filtreV49.referenceFiable) {
       /* px/s rapportés à la largeur du tableau = unités pose/s,
          même échelle que e.vel / le plafond anti-saut. */
@@ -14442,6 +14488,23 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       ? e.flouV50.fantomesVisibles || 0 : 0,
     fantomesCrees: e.fantomesV50.length * 2 }));
   window.__toileV50 = window.__toileV41;
+  /* [V51] Tracking proche tableau, surface même niveau. */
+  window.__toileV41.margesAnneauProcheV51 =
+    margesAnneauProcheV51;
+  window.__toileV41.renfortSurfaceV51 = renfortSurfaceV51;
+  window.__toileV41.confianceRenforceeV51 =
+    confianceRenforceeV51;
+  window.__toileV41.procheV51 = () => stabilisationsV41.map(e => ({
+    pointsProches: e.contexteV48 ? e.contexteV48.nb : 0,
+    margeAnneauPx: e.contexteV48
+      ? e.contexteV48.margeV51 || 0 : 0,
+    renfort: e.contexteV48
+      ? Math.round((e.contexteV48.renfortV51 || 0) * 100) / 100
+      : 0,
+    coherence: e.contexteV48
+      ? Math.round(e.contexteV48.coherence * 100) / 100 : 0,
+    confiance: Math.round(e.confiance * 100) / 100 }));
+  window.__toileV51 = window.__toileV41;
   window.__toileV45 = window.__toileV41;
   window.__toileV44 = window.__toileV41;
   window.__toileV43 = window.__toileV41;
@@ -14699,7 +14762,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=50';
+  const V='?v=51';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
