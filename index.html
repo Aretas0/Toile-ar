@@ -12228,11 +12228,23 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    bizarre = confiance réduite, vitesse non polluée, pas
    d'emplacement/angle/taille plafonné près du précédent.
    Un vrai déplacement confirmé recalage toujours (v48 x4),
-   puis re-verrouillage. Cache-bust ?v=54. */
+   puis re-verrouillage. Cache-bust ?v=54.
+   V55 — ALIGNEMENT TAILLE/EMPLACEMENT (vidéo Maharo : AR trop
+   grand et décalé par rapport au tableau). L'overlay
+   calques/cible est exact à plat : le trop-grand vient de la
+   profondeur des calques (z 0,07-0,245, parallaxe caméra
+   proche = magnification) et le décalage du flottement qui
+   partait de 0 vers +y seulement. V55 : profondeur réduite,
+   compensation d'échelle dynamique par calque selon la
+   distance caméra (taille apparente = taille cible),
+   flottement centré sur le tableau (de -amp/2 à +amp/2),
+   respiration centrée, ombre resserrée, correction maison
+   bornée plus strictement (8 px / 0,02 rad / ±1 %).
+   Continuité v54 inchangée. Cache-bust ?v=55. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=54';
+  const V = '?v=55';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12257,7 +12269,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v54 : démarrage…';
+  bandeau.textContent = 'AR v55 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12272,14 +12284,16 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
 
   /* Entité cible 1, calques en URL directe : un <img> ajouté après coup
      dans a-assets peut ne jamais devenir une texture A-Frame. */
+  /* [V55] Profondeur réduite (~x0,75) et flottement divisé
+     par 2 : décollé 3D oui, trop grand/décalé non. */
   const couches = [
-    ['./fleurs-gauche.png' + V, 0.070, '-0.006 0.020 0.082', 3400, 200, false],
-    ['./fleurs-droite.png' + V, 0.082, '0.006 0.021 0.095', 3700, 550, false],
-    ['./fleurs.png' + V, 0.105, '0 0.024 0.120', 3100, 0, false],
-    ['./papillon-1.png' + V, 0.165, '0.010 0.034 0.185', 1900, 120, true],
-    ['./papillon-2.png' + V, 0.185, '-0.009 0.036 0.205', 2100, 420, true],
-    ['./papillon-3.png' + V, 0.205, '0.009 0.032 0.225', 2000, 700, true],
-    ['./papillon-4.png' + V, 0.225, '-0.010 0.038 0.245', 2300, 250, true]
+    ['./fleurs-gauche.png' + V, 0.052, '-0.003 0.010 0.062', 3400, 200, false],
+    ['./fleurs-droite.png' + V, 0.062, '0.003 0.011 0.071', 3700, 550, false],
+    ['./fleurs.png' + V, 0.079, '0 0.012 0.090', 3100, 0, false],
+    ['./papillon-1.png' + V, 0.124, '0.005 0.017 0.139', 1900, 120, true],
+    ['./papillon-2.png' + V, 0.139, '-0.005 0.018 0.154', 2100, 420, true],
+    ['./papillon-3.png' + V, 0.154, '0.005 0.016 0.169', 2000, 700, true],
+    ['./papillon-4.png' + V, 0.169, '-0.005 0.019 0.184', 2300, 250, true]
   ];
   const entite = document.createElement('a-entity');
   entite.id = 'tableauFleursAR';
@@ -12292,18 +12306,25 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
        comme l'aperçu vidéo (éléments décollés, ombre douce sur toile). */
     const groupeCalque = document.createElement('a-entity');
     groupeCalque.setAttribute('position', '0 0 ' + z);
+    /* [V55] Flottement CENTRÉ sur le tableau : de -amp/2 à
+       +amp/2 (avant 0 -> +y : décalage moyen vers le haut). */
+    const vp = vers.split(' ').map(Number);
+    const departV55 = (-vp[0] / 2) + ' ' + (-vp[1] / 2) + ' ' + z;
+    const arriveeV55 = (vp[0] / 2) + ' ' + (vp[1] / 2) + ' ' + vp[2];
+    groupeCalque.setAttribute('position', departV55);
     groupeCalque.setAttribute('animation',
-      'property: position; to: ' + vers + '; dir: alternate; loop: true; dur: ' +
+      'property: position; from: ' + departV55 + '; to: ' + arriveeV55 +
+      '; dir: alternate; loop: true; dur: ' +
       duree + '; delay: ' + delai + '; easing: easeInOutSine');
     groupeCalque.setAttribute('animation__respiration',
-      'property: scale; from: 1 1 1; to: 1.018 1.018 1; dir: alternate; ' +
+      'property: scale; from: 0.994 0.994 1; to: 1.010 1.010 1; dir: alternate; ' +
       'loop: true; dur: ' + (duree + 600) + '; delay: ' + delai +
       '; easing: easeInOutSine');
     const ombre = document.createElement('a-plane');
     ombre.setAttribute('src', src);
-    ombre.setAttribute('width', '1.012');
-    ombre.setAttribute('height', '0.533');
-    ombre.setAttribute('position', '-0.012 -0.016 -0.035');
+    ombre.setAttribute('width', '1.006');
+    ombre.setAttribute('height', '0.530');
+    ombre.setAttribute('position', '-0.007 -0.009 -0.025');
     ombre.setAttribute('material',
       'shader: flat; transparent: true; opacity: 0.26; color: #1a1210; ' +
       'alphaTest: 0.04; side: double; depthWrite: false');
@@ -12449,7 +12470,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v54 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v55 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -12775,7 +12796,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v54 : redémarrage — recherche d’un tableau…');
+    dire('AR v55 : redémarrage — recherche d’un tableau…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12783,7 +12804,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v54 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v55 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12808,11 +12829,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v54 : recherche — vise un tableau (un à la fois)', 6000);
+      dire('AR v55 : recherche — vise un tableau (un à la fois)', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v54 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v55 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12831,7 +12852,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v54 : recherche — vise un tableau (un à la fois)', 6000);
+        dire('AR v55 : recherche — vise un tableau (un à la fois)', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12843,7 +12864,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v54 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v55 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -13166,6 +13187,15 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
      d'une image à l'autre. Repos ~0,30 log/s, mouvement franc
      ~1,30 log/s (approche/recule rapide reste possible), plus
      une petite marge par tick. */
+  /* [V55-TESTABLE] Compensation profondeur : un calque en
+     avant du tableau (z local) paraît plus grand d'un facteur
+     dist/(dist - z*ech) ; on le réduit d'autant pour que sa
+     taille APPARENTE égale la taille cible, centre inchangé.
+     Borné 0,82-1 : jamais d'écrasement si caméra très proche. */
+  function compensationProfondeurV55(dist, z, ech) {
+    if (!(dist > 0) || !(z > 0) || !(ech > 0)) return 1;
+    return Math.min(1, Math.max(0.82, (dist - z * ech) / dist));
+  }
   function pasEchelleMaxV54(dtMs, facteur) {
     const dt = Math.min(100, Math.max(0, dtMs || 0)) / 1000;
     const f = Math.min(1, Math.max(0, facteur || 0));
@@ -13923,6 +13953,25 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       /* [V50] Traînée de mouvement après la pose affichée :
          compense les paliers entre poses MindAR (~25/s). */
       appliquerFlouV50(e, _pQuatAffiche);
+      /* [V55] Alignement taille cible : compensation de la
+         magnification de profondeur, par calque, selon la
+         distance caméra réelle. Centre du calque inchangé. */
+      if (e.ancre === entite && sceneEl.camera &&
+          typeof groupeFleurs !== 'undefined') {
+        sceneEl.camera.getWorldPosition(_pCamV44);
+        const distV55 = _pAffiche.distanceTo(_pCamV44);
+        const facteursV55 = [];
+        for (const groupeCalque of groupeFleurs.children) {
+          const sV55 = compensationProfondeurV55(distV55,
+            groupeCalque.position.z, e.ech.x);
+          facteursV55.push(Math.round(sV55 * 1000) / 1000);
+          for (const enfantCalque of groupeCalque.children) {
+            enfantCalque.scale.set(sV55, sV55, 1);
+          }
+        }
+        e.alignementV55 = { distance: Math.round(distV55 * 1000) / 1000,
+          facteurs: facteursV55 };
+      }
     }
   }
   /* [V46] Tick AR 100 fois/seconde synchronisé caméra :
@@ -14499,9 +14548,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         if (!corr) continue;
         /* Bornes strictes : au-delà, c'est un saut MindAR ou un
            faux suivi, on ne corrige pas (MindAR seul). */
-        if (Math.hypot(corr.dx, corr.dy) > 18 ||
-            Math.abs(corr.rotation) > 0.035 ||
-            corr.echelle < 0.97 || corr.echelle > 1.03) {
+        /* [V55] Bornes resserrées : la correction ne doit plus
+           pouvoir agrandir/décaler visiblement le calque. */
+        if (Math.hypot(corr.dx, corr.dy) > 8 ||
+            Math.abs(corr.rotation) > 0.02 ||
+            corr.echelle < 0.99 || corr.echelle > 1.01) {
           t.corr.dx *= 0.85; t.corr.dy *= 0.85;
           t.corr.rotation *= 0.85; t.corr.logEchelle *= 0.85;
           continue;
@@ -14561,8 +14612,8 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       _pQuatDelta.setFromAxisAngle(_pAxe, c.rotation);
       quatAffiche.premultiply(_pQuatDelta).normalize();
     }
-    return Math.exp(Math.max(-0.03,
-      Math.min(0.03, c.logEchelle)));
+    return Math.exp(Math.max(-0.01,
+      Math.min(0.01, c.logEchelle))); /* [V55] ±1 % max */
   }
   /* [V46] Suivi image synchronisé ips caméra utilisateur :
      poll toutes les 10 ms, majTrackerV44 ne calcule que sur
@@ -14769,6 +14820,12 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       confiance: Math.round(e.confiance * 100) / 100,
       sautsBloques: e.sautsBloquesV48 }));
   window.__toileV54 = window.__toileV41;
+  /* [V55] Alignement taille/emplacement. */
+  window.__toileV41.compensationProfondeurV55 =
+    compensationProfondeurV55;
+  window.__toileV41.alignementV55 = () =>
+    stabilisationsV41.map(e => e.alignementV55 || null);
+  window.__toileV55 = window.__toileV41;
   window.__toileV45 = window.__toileV41;
   window.__toileV44 = window.__toileV41;
   window.__toileV43 = window.__toileV41;
@@ -15026,7 +15083,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=54';
+  const V='?v=55';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
