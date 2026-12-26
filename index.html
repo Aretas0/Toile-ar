@@ -12156,11 +12156,56 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Limite honnête : MindAR reste la détection + pose de base
    (il n'expose pas ses points) ; la couche v44 corrige et
    stabilise en image, elle ne remplace pas le SLAM natif.
-   Cache-bust ?v=44. */
+   Cache-bust ?v=46 [V46 AR 100 fois/seconde, synchronisé
+   sur les ips caméra de l'utilisateur].
+   V47 — UN tableau à la fois (demande Maharo) : maxTrack
+   dynamique 1. MindAR cherche les deux tableaux, suit le
+   premier trouvé et ARRÊTE la recherche des autres (tout le
+   calcul va au tableau capturé dans l'écran, poses plus
+   fréquentes) ; dès qu'il est perdu (targetLost), la
+   recherche des deux tableaux redémarre automatiquement.
+   Cache-bust ?v=47.
+   V48 — ANTI-SAUT + CONTEXTE AUTOUR DU TABLEAU (Maharo) :
+   le calque ne peut plus apparaître loin du point précédent
+   en une fraction de seconde, ni bouger vite quand la caméra
+   bouge lentement. Plafond de vitesse/angle affichés basé sur
+   la vitesse caméra RÉELLE mesurée par des points de contexte
+   suivis en anneau AUTOUR du tableau (mur, cadre, décor) +
+   vitesse affichée passée (accélération limitée). Caméra
+   lente = plafond bas ; caméra rapide = le contexte le voit
+   tout de suite et le plafond monte. Cache-bust ?v=48.
+   V49 — DÉCOR FILTRÉ PAR LA VITESSE DU TABLEAU (Maharo) :
+   la référence de vitesse vient des points de track du
+   tableau suivis en image (transformée rigide avant->après).
+   Chaque point de décor ajouté autour est comparé au
+   déplacement attendu à SA position si il bougeait comme le
+   tableau : même vitesse (tolérance) = gardé, vitesse
+   différente = supprimé du suivi et non ré-ajouté aussitôt
+   au même endroit. Seuls les points gardés alimentent la
+   vitesse caméra du plafond anti-saut. Cache-bust ?v=49.
+   V50 — FLOU DE MOUVEMENT du calque AR (Maharo : compenser
+   le manque de fréquence d'image). La pose MindAR arrive
+   ~25 fois/s, l'écran affiche 60 : entre deux poses le
+   calque avance par paliers nets, l'œil voit du saccadé.
+   V50 ajoute une traînée directionnelle : 2 fantômes du
+   calque décalés DERRIÈRE le mouvement (sens inverse de la
+   vitesse affichée, longueur = vitesse x temps d'exposition
+   borné à l'intervalle de pose), opacité faible, comme le
+   flou d'un obturateur caméra. Actif seulement en mouvement
+   franc (vitesse affichée > 0,12 u/s) : au repos/lent les
+   fantômes sont masqués, zéro coût, image nette. S'applique
+   aux calques fleurs, au tableau d'origine et au plan vidéo
+   Artivive (même texture partagée, aucun rechargement).
+   Limite perf honnête : +2 dessins par calque visible
+   pendant le mouvement seulement (plans simples, même
+   texture) ; ce n'est pas un vrai flou d'obturateur par
+   pixel (shader multi-échantillons = plus lourd GPU et
+   risqué Safari), c'est une traînée qui masque les paliers.
+   Cache-bust ?v=50. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=44';
+  const V = '?v=50';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12185,7 +12230,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v44 : démarrage…';
+  bandeau.textContent = 'AR v50 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12243,6 +12288,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     plan.setAttribute('position', '0 0 0');
     plan.setAttribute('material',
       'shader: flat; transparent: true; alphaTest: 0.05; side: double');
+    plan.setAttribute('data-calque-v50', '1'); /* [V50] flou mouvement */
     if (tourne) {
       plan.setAttribute('animation__rotation',
         'property: rotation; from: -2.5 -4 -3; to: 2.5 4 3; dir: alternate; ' +
@@ -12283,6 +12329,40 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
      ou que le flux ne calcule plus. */
   const ancresV38 = [entite, entite0].filter(Boolean);
   const vuV38 = new Map(ancresV38.map(a => [a, false]));
+  /* [V47] MaxTrack dynamique : un seul tableau suivi à la fois.
+     État : 'recherche' (aucun tableau, MindAR cherche les deux)
+     ou 'suivi' (un tableau capturé, recherche des autres
+     arrêtée). On force controller.maxTrack = 1 en continu :
+     même si un redémarrage/flip recrée le contrôleur avec une
+     autre valeur, on retombe sur un-à-la-fois. MindAR lit
+     maxTrack à chaque frame : suivi = détection sautée,
+     perdu = détection relancée sur les deux tableaux. */
+  let etatRechercheV47 = 'recherche';
+  let tableauSuiviV47 = null;
+  let basculesV47 = 0;
+  function forcerUnTableauV47() {
+    try {
+      const sys = sceneEl.systems &&
+        sceneEl.systems['mindar-image-system'];
+      const ctrl = sys && sys.controller;
+      if (ctrl && ctrl.maxTrack !== 1) ctrl.maxTrack = 1;
+      return !!(ctrl && ctrl.maxTrack === 1);
+    } catch (e) { return false; }
+  }
+  function majRechercheV47() {
+    forcerUnTableauV47();
+    const vue = ancresV38.find(a => vuV38.get(a)) || null;
+    const nouvelEtat = vue ? 'suivi' : 'recherche';
+    if (nouvelEtat !== etatRechercheV47 || vue !== tableauSuiviV47) {
+      etatRechercheV47 = nouvelEtat;
+      tableauSuiviV47 = vue;
+      basculesV47++;
+    }
+    return etatRechercheV47;
+  }
+  /* Filet : le contrôleur peut naître/recréer après nos
+     événements (démarrage, flip, redémarrage propre). */
+  setInterval(majRechercheV47, 400);
   let flipsV38 = 0, fluxFigeV38 = false;
   /* [V38-TESTABLE] décision pure de masquage. */
   function doitCacherARV38(e) {
@@ -12312,14 +12392,23 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   }
   function cacherToutARV38(raison) {
     for (const a of ancresV38) cacherAncreV38(a, raison);
+    /* [V47] Flip/redémarrage : plus rien de suivi, la
+       recherche des tableaux repart sur le nouveau flux. */
+    majRechercheV47();
   }
   for (const ancre of ancresV38) {
     ancre.addEventListener('targetFound', () => {
       vuV38.set(ancre, true);
       if (!fluxFigeV38) poserVisibleV38(ancre, true);
+      /* [V47] Tableau capturé : maxTrack 1 = recherche des
+         autres arrêtée, tout le calcul pour celui-ci. */
+      majRechercheV47();
     });
     ancre.addEventListener('targetLost', () => {
       if (doitCacherARV38({ perdu: true })) cacherAncreV38(ancre, 'perdu');
+      /* [V47] Tableau perdu : 0 suivi < maxTrack 1, MindAR
+         redémarre la recherche des deux tableaux. */
+      majRechercheV47();
     });
   }
   /* Flip avant/arrière (bouton tourner de l'origine) : cacher tout
@@ -12333,7 +12422,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v44 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v50 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -12461,7 +12550,13 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   const dimensions = sys =>
     (sys && sys.controller && sys.controller.markerDimensions) || null;
   const configurer = sys => sys.setup({
-    imageTargetSrc: CIBLES, maxTrack: 2,
+    /* [V47] Un tableau à la fois : maxTrack 1. MindAR cherche
+       les deux cibles du fichier, suit la première trouvée et
+       n'exécute plus la détection des autres tant qu'elle est
+       visible (son contrôleur ne relance le matching que si le
+       nombre de cibles suivies est inférieur à maxTrack).
+       Perdue = 0 suivi < 1 = recherche des deux redémarrée. */
+    imageTargetSrc: CIBLES, maxTrack: 1,
     /* [V35-TRACKING] Vidéo Maharo : le plan décroche latéralement en
        mouvement (retard de pose), pas seulement tremblement au repos.
        One Euro : minCF bas = calme au repos, beta haut = suit vite.
@@ -12653,7 +12748,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v44 : redémarrage 2 tableaux…');
+    dire('AR v50 : redémarrage — recherche d’un tableau…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12661,7 +12756,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v44 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v50 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12686,11 +12781,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v44 : 2 tableaux prêts — vise un tableau', 6000);
+      dire('AR v50 : recherche — vise un tableau (un à la fois)', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v44 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v50 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12709,7 +12804,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v44 : 2 tableaux prêts — vise un tableau', 6000);
+        dire('AR v50 : recherche — vise un tableau (un à la fois)', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12721,7 +12816,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v44 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v50 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -12858,6 +12953,64 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     return Math.min(50, Math.max(0, h)) / 1000;
   }
   const horizonPredictionV39 = horizonPredictionV40;
+  /* [V45-TESTABLE] Fluidité 60 ips : la pose MindAR arrive
+     ~25 fois/s alors que la caméra/écran sont à 60. En v44
+     l'affichage rattrapait la pose brute d'un coup (alpha ~0,95
+     en mouvement) puis attendait la suivante : effet 25 ips.
+     V45 : cible extrapolée en continu à chaque frame
+     d'affichage (rAF, 60/s) = pose brute + vitesse x (âge +
+     intervalle - retard cible 5 ms), et la pose affichée suit
+     cette cible mouvante avec une constante de temps tau
+     (repos : tau long anti-tremblement ; mouvement : tau =
+     moitié de l'intervalle de pose, borné 8-25 ms). Le calque
+     avance donc à chaque frame écran, sans snap ni attente,
+     retard résiduel visé toujours 5 ms. */
+  function alphaTempsV45(dtMs, tauMs) {
+    const dt = Math.min(100, Math.max(0, dtMs || 0));
+    const tau = Math.min(200, Math.max(1, tauMs || 16));
+    return 1 - Math.exp(-dt / tau);
+  }
+  function tauSuiviV45(facteur, intervalleMs) {
+    const f = Math.min(1, Math.max(0, facteur || 0));
+    const mouvement = Math.min(25, Math.max(8,
+      (intervalleMs || 16) * 0.5));
+    return 90 + (mouvement - 90) * f;
+  }
+  function horizonContinuV45(ageMs, intervalleMs, vitesse) {
+    return horizonPredictionV40(ageMs, intervalleMs, vitesse);
+  }
+  /* [V46-TESTABLE] AR bouge 100 fois/seconde, synchronisé sur
+     les ips caméra de l'utilisateur. Maharo : pas un mouvement
+     par seconde ni par pose MindAR (~25/s), le calque doit
+     bouger 100 fois par seconde. Trois horloges combinées :
+     (1) requestVideoFrameCallback : tick EXACTEMENT sur chaque
+     nouvelle frame caméra présentée (synchro ips caméra, phase
+     alignée sur l'image réelle) ; (2) timer 10 ms : ticks
+     d'interpolation/prédiction entre frames caméra pour tenir
+     100 mises à jour/s même si la caméra est à 60 ips ;
+     (3) rAF : tick sur chaque frame écran (120/s ProMotion).
+     Garde anti-doublon : intervalle minimum entre ticks =
+     min(10 ms, intervalle caméra) borné 4-10 ms, donc caméra
+     120 ips -> ticks jusqu'à ~125/s synchronisés, caméra
+     60 ips -> ~100/s (frame caméra + interpolations), écran
+     60 Hz -> pose recalculée 100/s, affichage 60 images/s max
+     (limite physique de l'écran, pas du calcul). */
+  const CADENCE_AR_V46 = 100;
+  function intervalleMinTickV46(cameraFps) {
+    const fps = Math.min(240, Math.max(0, cameraFps || 0));
+    if (!fps) return 8;
+    return Math.min(10, Math.max(4, 1000 / fps));
+  }
+  function doitTickerV46(maintenant, dernierTick, cameraFps) {
+    return (maintenant - dernierTick) >=
+      intervalleMinTickV46(cameraFps) - 0.5;
+  }
+  function fpsMesureV46(fpsPrecedent, dtMediaMs) {
+    if (!(dtMediaMs > 2 && dtMediaMs < 250)) return fpsPrecedent || 0;
+    const instant = 1000 / dtMediaMs;
+    return fpsPrecedent ? fpsPrecedent * 0.8 + instant * 0.2
+      : instant;
+  }
   function facteurMouvementV41(vitesse, ecart) {
     const v = Math.max(0, vitesse || 0);
     const e = Math.max(0, ecart || 0);
@@ -12909,6 +13062,137 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       confiance == null ? 1 : confiance));
     return alphaSelonDtV31(base * conf, dtMs);
   }
+  /* [V48-TESTABLE] Anti-saut : plafond de vitesse du calque
+     affiché, basé sur la vitesse caméra réelle (contexte
+     autour du tableau). Caméra lente (0) : max 0,07 u/s, soit
+     7 % de la largeur du tableau par seconde — impossible de
+     téléporter loin du point précédent en une fraction de
+     seconde. Caméra rapide : plafond proportionnel (x1,9 la
+     vitesse caméra + marge), borné 2,2 u/s. Angle idem. */
+  function vitesseMaxAfficheV48(vitesseCamera) {
+    const v = Math.max(0, vitesseCamera || 0);
+    return Math.min(2.2, 0.07 + 1.9 * v);
+  }
+  function angleMaxAfficheV48(vitesseAngCamera) {
+    const v = Math.max(0, vitesseAngCamera || 0);
+    return Math.min(3.5, 0.22 + 1.9 * v);
+  }
+  function pasMaxV48(vitesseCamera, dtMs) {
+    const dt = Math.min(100, Math.max(0, dtMs || 0)) / 1000;
+    return vitesseMaxAfficheV48(vitesseCamera) * dt;
+  }
+  /* Cohérence du contexte : déplacements des points autour du
+     tableau. Médiane = mouvement caméra dominant ; cohérence =
+     part des points à moins de 2 px de la médiane. Contexte
+     incohérent (mur uni, reflets) = on ne s'y fie pas. */
+  function coherenceContexteV48(deplacements) {
+    if (!deplacements || deplacements.length < 4) {
+      return { nb: deplacements ? deplacements.length : 0,
+        medianX: 0, medianY: 0, coherence: 0 };
+    }
+    const xs = deplacements.map(d => d[0]).sort((a, b) => a - b);
+    const ys = deplacements.map(d => d[1]).sort((a, b) => a - b);
+    const med = t => t.length % 2 ? t[t.length >> 1]
+      : (t[t.length / 2 - 1] + t[t.length / 2]) / 2;
+    const mx = med(xs), my = med(ys);
+    let bons = 0;
+    for (const d of deplacements) {
+      if (Math.hypot(d[0] - mx, d[1] - my) <= 2) bons++;
+    }
+    return { nb: deplacements.length, medianX: mx, medianY: my,
+      coherence: bons / deplacements.length };
+  }
+  /* Anneau contexte : dans la boîte élargie autour du tableau,
+     mais HORS du tableau lui-même (marge intérieure 8 %). */
+  function dansAnneauContexteV48(x, y, boite) {
+    if (!boite) return false;
+    const mx = boite.larg * 0.55, my = boite.haut * 0.55;
+    const ix = boite.larg * 0.08, iy = boite.haut * 0.08;
+    const dansExterieur = x >= boite.x0 - mx && x <= boite.x1 + mx &&
+      y >= boite.y0 - my && y <= boite.y1 + my;
+    const dansTableau = x >= boite.x0 - ix && x <= boite.x1 + ix &&
+      y >= boite.y0 - iy && y <= boite.y1 + iy;
+    return dansExterieur && !dansTableau;
+  }
+  /* [V49-TESTABLE] Décor filtré par la vitesse du tableau.
+     Référence = transformée rigide (similarité) des points de
+     track du tableau entre frame précédente et frame actuelle,
+     points fiables seulement. Le déplacement attendu d'un
+     point de décor est calculé à SA position (rotation et
+     échelle incluses : un point loin du centre ne bouge pas
+     exactement comme le centre quand la caméra incline).
+     Même déplacement que le tableau, à la tolérance près =
+     gardé ; différent = supprimé. Référence non fiable
+     (moins de 4 points tableau fiables, résidu fort,
+     transformée aberrante) = aucune suppression sur une
+     référence douteuse, et contexte marqué non fiable. */
+  function deplacementAttenduV49(point, transform) {
+    const cos = Math.cos(transform.rotation) * transform.echelle;
+    const sin = Math.sin(transform.rotation) * transform.echelle;
+    return [cos * point[0] - sin * point[1] + transform.dx
+        - point[0],
+      sin * point[0] + cos * point[1] + transform.dy
+        - point[1]];
+  }
+  function referenceVitesseTableauV49(avant, apres, poids) {
+    const av = [], ap = [], po = [];
+    for (let i = 0; i < avant.length; i++) {
+      if (!avant[i] || !apres[i] || !(poids[i] > 0)) continue;
+      av.push(avant[i]); ap.push(apres[i]); po.push(poids[i]);
+    }
+    if (av.length < 4) return { nb: av.length, transform: null,
+      residuMedian: 0, fiable: false };
+    const transform = correctionSimilariteV44(av, ap, po);
+    if (!transform || transform.echelle < 0.9 ||
+        transform.echelle > 1.1 ||
+        Math.abs(transform.rotation) > 0.2) {
+      return { nb: av.length, transform: null,
+        residuMedian: 0, fiable: false };
+    }
+    const residus = av.map((pt, i) => {
+      const att = deplacementAttenduV49(pt, transform);
+      return Math.hypot(ap[i][0] - pt[0] - att[0],
+        ap[i][1] - pt[1] - att[1]);
+    }).sort((a, b) => a - b);
+    const residuMedian = residus.length % 2
+      ? residus[residus.length >> 1]
+      : (residus[residus.length / 2 - 1] +
+        residus[residus.length / 2]) / 2;
+    return { nb: av.length, transform, residuMedian,
+      fiable: residuMedian <= 2 };
+  }
+  function filtrerDecorMemeVitesseV49(pointsAvant, deplacements,
+      reference) {
+    const tous = deplacements.map((d, i) => i);
+    if (!reference || !reference.fiable || !reference.transform) {
+      return { gardes: tous, supprimes: [], tolerance: 0,
+        referenceFiable: false };
+    }
+    const gardes = [], supprimes = [];
+    let tolerance = 0;
+    for (let i = 0; i < deplacements.length; i++) {
+      const att = deplacementAttenduV49(pointsAvant[i],
+        reference.transform);
+      /* Tolérance : plancher bruit LK 1,5 px sur toile 256,
+         sinon 40 % du déplacement attendu du tableau. */
+      tolerance = Math.max(1.5, 0.4 * Math.hypot(att[0], att[1]));
+      const ecart = Math.hypot(deplacements[i][0] - att[0],
+        deplacements[i][1] - att[1]);
+      if (ecart <= tolerance) gardes.push(i);
+      else supprimes.push(i);
+    }
+    return { gardes, supprimes, tolerance,
+      referenceFiable: true };
+  }
+  /* Point de décor supprimé : pas ré-ajouté au même endroit
+     pendant ~45 frames, sinon la redétection le remet et le
+     filtre le re-supprime en boucle. Coordonnées image : la
+     liste expire vite, la caméra bouge. */
+  function estRejeteV49(x, y, rejets, age) {
+    if (!rejets) return false;
+    return rejets.some(r => age - r.age <= 45 &&
+      Math.hypot(r.x - x, r.y - y) < 10);
+  }
   /* [V41-STABILISATION] Pose affichée S lissée adaptativement,
      ancre MindAR P brute. Correction locale P^-1 * S appliquée
      aux enfants (groupe calques, groupe origine, plan vidéo) :
@@ -12916,6 +13200,157 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
      plus de tremblement d'angle ni de pompage de taille.
      Sauts isolés (faux matching, fréquent en écran sombre)
      rejetés 2 frames ; au-delà, vrai déplacement, on suit. */
+  let framesAffichageV45 = 0, fpsAffichageV45 = 0,
+    fenetreAffichageV45 = performance.now();
+  /* [V46] Cadence AR 100/s synchronisée caméra utilisateur. */
+  let dernierTickV46 = 0, majV46 = 0, majParSecondeV46 = 0,
+    fenetreMajV46 = performance.now();
+  let cameraFpsV46 = 0, cameraFpsReglageV46 = 0,
+    dernierMediaTimeV46 = -1, videoSyncV46 = null,
+    syncModeV46 = 'timer+rAF';
+  /* [V50-TESTABLE] Flou de mouvement : longueur de traînée et
+     opacités des 2 fantômes selon la vitesse affichée (u/s,
+     largeur tableau) et l'intervalle de pose (ms). Repos/lent
+     = inactif (image nette, zéro coût). Mouvement franc =
+     traînée vitesse x exposition, bornée 0,07 largeur tableau,
+     opacités bornées pour ne jamais doubler l'image. */
+  function flouMouvementV50(vitesse, intervalleMs) {
+    const v = Math.max(0, vitesse || 0);
+    if (v <= 0.12) return { actif: false, longueur: 0,
+      opacites: [0, 0], fractions: [0.5, 1] };
+    const exposition = Math.min(50, Math.max(16,
+      intervalleMs || 40)) / 1000 * 0.9;
+    const longueur = Math.min(0.07, v * exposition);
+    const facteur = Math.min(1, (v - 0.12) / 0.5);
+    return { actif: longueur > 0.004, longueur,
+      opacites: [0.32 * facteur, 0.16 * facteur],
+      fractions: [0.5, 1] };
+  }
+  const _v50Vel = (typeof THREE !== 'undefined')
+    ? new THREE.Vector3() : null;
+  const _v50Axe = (typeof THREE !== 'undefined')
+    ? new THREE.Vector3() : null;
+  const _v50Quat = (typeof THREE !== 'undefined')
+    ? new THREE.Quaternion() : null;
+  const _v50QuatInv = (typeof THREE !== 'undefined')
+    ? new THREE.Quaternion() : null;
+  /* [V50] Crée (paresseusement) les 2 fantômes d'un calque :
+     même géométrie, matériau cloné transparent, texture
+     partagée (PNG ou vidéo Artivive, synchronisée si elle
+     change). Masqués par défaut : coût nul au repos. */
+  function fantomesV50(e, mesh) {
+    let entree = e.fantomesV50.find(f => f.source === mesh);
+    if (entree) return entree;
+    const fantomes = [];
+    for (let k = 0; k < 2; k++) {
+      const mat = new THREE.MeshBasicMaterial({
+        transparent: true, opacity: 0, depthWrite: false,
+        side: THREE.DoubleSide });
+      const g = new THREE.Mesh(mesh.geometry, mat);
+      g.visible = false;
+      g.frustumCulled = false;
+      g.renderOrder = (mesh.renderOrder || 0) - 1;
+      g.userData.fantomeV50 = true;
+      if (mesh.parent) mesh.parent.add(g);
+      fantomes.push(g);
+    }
+    entree = { source: mesh, fantomes };
+    e.fantomesV50.push(entree);
+    return entree;
+  }
+  function cacherFantomesV50(e) {
+    if (!e.fantomesV50) return;
+    for (const f of e.fantomesV50)
+      for (const g of f.fantomes) g.visible = false;
+    e.flouV50 = { actif: false, longueur: 0, vitesse: 0 };
+  }
+  /* [V50] Applique la traînée : direction = inverse de la
+     vitesse affichée convertie en espace tableau, fantômes
+     à -0,5 et -1 longueur, rotation fantôme inverse de la
+     vitesse angulaire. Lissage longueur/opacité anti-pop. */
+  function appliquerFlouV50(e, quatAffiche) {
+    try {
+      const flou = flouMouvementV50(e.vitesseAffiche,
+        e.intervalle);
+      e.flouCibleV50 = flou;
+      const a = 0.35;
+      e.flouLongueurV50 = (e.flouLongueurV50 || 0) +
+        (flou.longueur - (e.flouLongueurV50 || 0)) * a;
+      if (!flou.actif && e.flouLongueurV50 < 0.004) {
+        cacherFantomesV50(e); return;
+      }
+      if (!e.vel || e.vel.lengthSq() < 0.0004) {
+        cacherFantomesV50(e); return;
+      }
+      _v50QuatInv.copy(quatAffiche).invert();
+      _v50Vel.copy(e.vel).applyQuaternion(_v50QuatInv)
+        .divideScalar(Math.max(0.001, e.ech.x));
+      const norme = _v50Vel.length();
+      if (!(norme > 0.01)) { cacherFantomesV50(e); return; }
+      _v50Vel.divideScalar(norme); /* direction mouvement */
+      _v50Axe.copy(e.velAngAxe).applyQuaternion(_v50QuatInv)
+        .normalize();
+      const exposition = Math.min(50, Math.max(16,
+        e.intervalle || 40)) / 1000 * 0.9;
+      let visibles = 0;
+      for (const enfant of e.enfants) {
+        enfant.el.object3D.traverse(mesh => {
+          if (!mesh.isMesh || mesh.userData.fantomeV50) return;
+          /* Calques fleurs tagués seulement (pas les ombres) ;
+             origine + plan vidéo : tous leurs plans. */
+          const el = mesh.el;
+          if (e.ancre === entite && enfant.el.id ===
+              'groupeStableFleursV31' &&
+              !(el && el.hasAttribute &&
+                el.hasAttribute('data-calque-v50'))) return;
+          /* Source masquée (mode calques/vidéo, groupe caché) :
+             ses fantômes disparaissent avec elle. */
+          let visibleReel = !!mesh.parent, noeud = mesh;
+          while (noeud) { if (!noeud.visible) visibleReel = false;
+            noeud = noeud.parent; }
+          if (!visibleReel) {
+            const vieux = e.fantomesV50.find(f => f.source === mesh);
+            if (vieux) for (const g of vieux.fantomes)
+              g.visible = false;
+            return;
+          }
+          const entree = fantomesV50(e, mesh);
+          const srcMat = mesh.material;
+          entree.fantomes.forEach((g, k) => {
+            if (g.parent !== mesh.parent) mesh.parent.add(g);
+            if (g.geometry !== mesh.geometry)
+              g.geometry = mesh.geometry;
+            if (srcMat) {
+              if (g.material.map !== srcMat.map) {
+                g.material.map = srcMat.map || null;
+                g.material.needsUpdate = true;
+              }
+              g.material.alphaTest = srcMat.alphaTest || 0;
+              if (srcMat.color) g.material.color.copy(srcMat.color);
+            }
+            const frac = flou.fractions[k];
+            g.position.copy(mesh.position).addScaledVector(
+              _v50Vel, -e.flouLongueurV50 * frac);
+            _v50Quat.setFromAxisAngle(_v50Axe,
+              -Math.min(0.06, e.velAng * exposition) * frac);
+            g.quaternion.copy(_v50Quat).multiply(mesh.quaternion);
+            g.scale.copy(mesh.scale);
+            const base = srcMat && srcMat.opacity != null
+              ? srcMat.opacity : 1;
+            g.material.opacity = base * flou.opacites[k] *
+              Math.min(1, e.flouLongueurV50 /
+                Math.max(0.004, flou.longueur || 0.004));
+            g.visible = g.material.opacity > 0.01;
+            if (g.visible) visibles++;
+          });
+        });
+      }
+      e.flouV50 = { actif: visibles > 0,
+        longueur: Math.round(e.flouLongueurV50 * 1000) / 1000,
+        vitesse: Math.round(e.vitesseAffiche * 1000) / 1000,
+        fantomesVisibles: visibles };
+    } catch (err) { cacherFantomesV50(e); }
+  }
   const stabilisationsV41 = ancresV38.map(ancre => ({
     ancre, init: false, pos: null, quat: null, ech: null,
     brutPos: null, brutQuat: null, vel: null, facteur: 0,
@@ -12924,7 +13359,13 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     /* [V43] référence d'échelle (ratios figés), log-échelle
        uniforme, vitesse angulaire, confiance de pose. */
     echBase: null, echLog: 0, velAngAxe: null, velAng: 0,
-    confiance: 1, suspectes: 0
+    confiance: 1, suspectes: 0,
+    /* [V48] anti-saut + contexte autour du tableau */
+    vitesseAffiche: 0, velAngAffiche: 0, sautsBloquesV48: 0,
+    recalageV48: false, contexteV48: null,
+    /* [V50] flou de mouvement : fantômes directionnels */
+    fantomesV50: [], flouV50: null, flouCibleV50: null,
+    flouLongueurV50: 0
   }));
   const _pPos = (typeof THREE !== 'undefined') ? new THREE.Vector3() : null;
   const _pQuat = (typeof THREE !== 'undefined') ? new THREE.Quaternion() : null;
@@ -12964,11 +13405,15 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     }
   }
   function boucleStabilisationV41(maintenant) {
-    requestAnimationFrame(boucleStabilisationV41);
+    /* [V46] Appelée par tickStabilisationV46 (caméra + timer
+       10 ms + rAF), plus seulement par rAF : la pose affichée
+       est recalculée 100 fois/seconde, synchronisée sur les
+       frames caméra de l'utilisateur. */
     if (typeof THREE === 'undefined') return;
     for (const e of stabilisationsV41) {
       const obj = e.ancre.object3D;
       if (!obj || !obj.visible) {
+        cacherFantomesV50(e); /* [V50] pas de traînée sans tableau */
         if (e.init) restaurerEnfantsV41(e);
         e.init = false; e.facteur = 0; continue;
       }
@@ -12987,6 +13432,9 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         e.vel = new THREE.Vector3(); e.facteur = 0;
         e.velAngAxe = new THREE.Vector3(0, 0, 1); e.velAng = 0;
         e.confiance = 1; e.suspectes = 0;
+        e.vitesseAffiche = 0; e.velAngAffiche = 0;
+        e.recalageV48 = false; e.contexteV48 = null;
+        e.flouLongueurV50 = 0; cacherFantomesV50(e);
         e.aberrantes = 0;
         e.dernierChangement = maintenant;
         e.derniereFrame = maintenant; e.init = true;
@@ -13056,7 +13504,8 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       /* Montée rapide (mouvement), descente douce (retour repos) :
          pas de bascule brutale lissé/direct. */
       e.facteur += (facteurCible - e.facteur) *
-        (facteurCible > e.facteur ? 0.65 : 0.18);
+        alphaTempsV45(dtFrame,
+          facteurCible > e.facteur ? 16 : 84); /* [V46] dt réel */
       const pas = Math.max(0.5, dtFrame / 16.7);
       const aberrante = ecartPos > 0.22 * pas ||
         ecartAngle > 0.7 * pas;
@@ -13078,6 +13527,23 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       }
       const innovationAngle = _pQuatAffiche.angleTo(_pQuat);
       e.confiance = confiancePoseV43(innovationPos, innovationAngle);
+      /* [V48] Contexte autour du tableau : si le décor dit
+         caméra quasi immobile mais que la pose brute innove
+         fort, c'est un faux matching, pas un vrai mouvement :
+         confiance encore réduite. */
+      const ctxV48 = e.contexteV48;
+      const contexteFiableV48 = ctxV48 && ctxV48.nb >= 5 &&
+        ctxV48.coherence >= 0.5;
+      if (contexteFiableV48 && ctxV48.vitesse < 0.05 &&
+          innovationPos > 0.03) {
+        e.confiance *= 0.5;
+      }
+      /* [V48] Pose affichée précédente : référence du plafond
+         anti-saut appliqué après le suivi, quel que soit le
+         branchement (suivi, suspecte, recalage). */
+      const _posPrecV48 = e.pos.clone();
+      const _quatPrecV48 = e.quat.clone();
+      e.recalageV48 = false;
       const suspecte = e.confiance < 0.35 && e.facteur > 0.15;
       if (aberrante && e.aberrantes < 2) {
         e.aberrantes++;
@@ -13085,6 +13551,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         /* Saut confirmé : vrai déplacement, recalage direct,
            échelle re-référencée rigide (ratios figés à nouveau). */
         e.aberrantes = 0; e.suspectes = 0;
+        e.recalageV48 = true; /* [V48] plafond x4, pas de snap */
         e.pos.copy(_pPos); e.quat.copy(_pQuat).normalize();
         e.echBase.copy(_pEch); e.echLog = 0; e.ech.copy(_pEch);
         e.facteur = 1;
@@ -13092,47 +13559,100 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         /* Pose incohérente isolée : on tient la pose rigide,
            le calque ne tremble pas et ne se déforme pas. */
         e.suspectes++;
-        e.vel.multiplyScalar(0.8); e.velAng *= 0.8;
+        const freinV46 = Math.pow(0.8, dtFrame / 16.7);
+        e.vel.multiplyScalar(freinV46); e.velAng *= freinV46;
       } else {
         e.aberrantes = 0; e.suspectes = 0;
         if (!dansZoneMorteV41(ecartPos, ecartAngle, e.facteur)) {
-          /* [V43] Un seul alpha harmonisé pour position,
-             inclinaison et échelle : tout bouge ensemble, de la
-             même valeur, comme un seul bloc rigide. Échelle en
-             log uniforme : distances toujours proportionnelles. */
-          const alpha = alphaHarmoniseV43(e.facteur,
-            Math.max(e.confiance, 0.35), dtFrame);
-          e.pos.lerp(_pPos, alpha);
-          if (e.quat.dot(_pQuat) < 0) {
-            _pQuat.set(-_pQuat.x, -_pQuat.y, -_pQuat.z, -_pQuat.w);
+          /* [V45] Cible continue extrapolée à CETTE frame
+             d'affichage : pose brute + vitesse x horizon
+             (âge + intervalle - 5 ms), inclinaison idem.
+             Entre deux poses MindAR (~40 ms), la cible avance
+             à chaque rAF (60/s) au lieu de rester figée. */
+          const ageCible = maintenant - e.dernierChangement;
+          const horizonCible = horizonContinuV45(ageCible,
+            e.intervalle,
+            Math.max(e.vel.length(), e.velAng * 0.5)) * e.facteur;
+          _pDelta.copy(e.vel).multiplyScalar(horizonCible);
+          if (_pDelta.length() > 0.045) _pDelta.setLength(0.045);
+          _pAffiche.copy(_pPos).add(_pDelta);
+          _pQuatAffiche.copy(_pQuat);
+          if (horizonCible > 0 && e.velAng > 0.01) {
+            _pQuatDelta.setFromAxisAngle(e.velAngAxe,
+              Math.min(0.12, e.velAng * horizonCible));
+            _pQuatAffiche.premultiply(_pQuatDelta).normalize();
           }
-          e.quat.slerp(_pQuat, alpha).normalize();
+          /* [V45] Suivi à constante de temps : un seul alpha
+             harmonisé (position/inclinaison/échelle, bloc
+             rigide v43) mais calculé sur dt réel et tau
+             adaptatif, jamais de snap 0,95 en une frame. */
+          const alpha = alphaTempsV45(dtFrame,
+            tauSuiviV45(e.facteur, e.intervalle)) *
+            Math.max(e.confiance, 0.35);
+          e.pos.lerp(_pAffiche, alpha);
+          if (e.quat.dot(_pQuatAffiche) < 0) {
+            _pQuatAffiche.set(-_pQuatAffiche.x, -_pQuatAffiche.y,
+              -_pQuatAffiche.z, -_pQuatAffiche.w);
+          }
+          e.quat.slerp(_pQuatAffiche, alpha).normalize();
           const ratio = ratioEchelleV43(e.echBase, _pEch);
           e.echLog += (Math.log(ratio) - e.echLog) * alpha;
           const facteurEch = Math.exp(e.echLog);
           e.ech.set(e.echBase.x * facteurEch,
             e.echBase.y * facteurEch, e.echBase.z * facteurEch);
         } else {
-          e.vel.multiplyScalar(0.7); e.velAng *= 0.7;
+          const freinReposV46 = Math.pow(0.7, dtFrame / 16.7);
+          e.vel.multiplyScalar(freinReposV46);
+          e.velAng *= freinReposV46;
         }
       }
-      /* Prédiction 5 ms seulement en mouvement (facteur) :
-         au repos horizon 0, rien n'invente de déplacement. */
-      const age = maintenant - e.dernierChangement;
-      const horizon = horizonPredictionV40(age, e.intervalle,
-        Math.max(e.vel.length(), e.velAng * 0.5)) * e.facteur;
-      _pDelta.copy(e.vel).multiplyScalar(horizon);
-      if (_pDelta.length() > 0.045) _pDelta.setLength(0.045);
-      _pAffiche.copy(e.pos).add(_pDelta);
-      /* [V43] Inclinaison prédite au même horizon que la position :
-         caméra inclinée = calque incliné de la même valeur,
-         sans retard d'angle, toujours en bloc rigide. */
-      _pQuatAffiche.copy(e.quat);
-      if (horizon > 0 && e.velAng > 0.01) {
-        _pQuatDelta.setFromAxisAngle(e.velAngAxe,
-          Math.min(0.12, e.velAng * horizon));
-        _pQuatAffiche.premultiply(_pQuatDelta).normalize();
+      /* [V48] PLAFOND ANTI-SAUT : le pas affiché depuis le point
+         précédent est limité par la vitesse caméra réelle.
+         Vitesse caméra = max(contexte autour du tableau si
+         cohérent, vitesse affichée passée x0,9) : un saut brut
+         isolé ne peut pas relever son propre plafond, seule
+         une vraie accélération caméra (vue par le contexte)
+         le relève. Recalage confirmé : plafond x4, le calque
+         rejoint vite mais sans téléportation. */
+      {
+        const vitCamV48 = Math.max(
+          contexteFiableV48 ? ctxV48.vitesse : 0,
+          e.vitesseAffiche * 0.9);
+        const multV48 = e.recalageV48 ? 4 : 1;
+        const pasMax = pasMaxV48(vitCamV48, dtFrame) * multV48;
+        _pDelta.copy(e.pos).sub(_posPrecV48);
+        const pasReel = _pDelta.length();
+        if (pasReel > pasMax && pasReel > 0) {
+          e.pos.copy(_posPrecV48).addScaledVector(
+            _pDelta, pasMax / pasReel);
+          e.sautsBloquesV48++;
+        }
+        const angCamV48 = Math.max(
+          contexteFiableV48 ? (ctxV48.vitesseAng || 0) : 0,
+          e.velAngAffiche * 0.9);
+        const angMax = angleMaxAfficheV48(angCamV48) *
+          Math.min(100, Math.max(0, dtFrame)) / 1000 * multV48;
+        const angReel = _quatPrecV48.angleTo(e.quat);
+        if (angReel > angMax && angReel > 0) {
+          const _quatCibleV48 = e.quat.clone();
+          e.quat.copy(_quatPrecV48).slerp(_quatCibleV48,
+            angMax / angReel).normalize();
+          e.sautsBloquesV48++;
+        }
+        /* Vitesse affichée réelle (après plafond), lissée :
+           sert de plancher d'accélération au tick suivant. */
+        const dtSecV48 = Math.max(0.001, dtFrame / 1000);
+        const aVitV48 = alphaTempsV45(dtFrame, 60);
+        e.vitesseAffiche += (e.pos.distanceTo(_posPrecV48) /
+          dtSecV48 - e.vitesseAffiche) * aVitV48;
+        e.velAngAffiche += (_quatPrecV48.angleTo(e.quat) /
+          dtSecV48 - e.velAngAffiche) * aVitV48;
       }
+      /* [V45] Pose affichée = pose suivie en continu (déjà
+         extrapolée ci-dessus) : plus de double prédiction,
+         chaque frame écran reçoit une pose nouvelle. */
+      _pAffiche.copy(e.pos);
+      _pQuatAffiche.copy(e.quat);
       /* [V44] Correction rigide du tracker maison (distances
          tous points) : translation/inclinaison/échelle bornées,
          zéro si le suivi image n'est pas fiable. */
@@ -13148,9 +13668,86 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         _pMatEnfant.decompose(enfant.el.object3D.position,
           enfant.el.object3D.quaternion, enfant.el.object3D.scale);
       }
+      /* [V50] Traînée de mouvement après la pose affichée :
+         compense les paliers entre poses MindAR (~25/s). */
+      appliquerFlouV50(e, _pQuatAffiche);
     }
   }
-  requestAnimationFrame(boucleStabilisationV41);
+  /* [V46] Tick AR 100 fois/seconde synchronisé caméra :
+     frame caméra (rVFC) = tick immédiat en phase avec l'image,
+     timer 10 ms = interpolation entre frames, rAF = frame
+     écran. Garde intervalle minimum selon ips caméra mesurés. */
+  function tickStabilisationV46(maintenant, forceSynchroCamera) {
+    const t = maintenant || performance.now();
+    /* Frame caméra = tick forcé, en phase exacte avec l'image
+       de l'utilisateur (synchro ips caméra prioritaire sur la
+       garde anti-doublon) ; timer/rAF = interpolations entre
+       frames pour tenir les 100 mises à jour/seconde. */
+    if (!forceSynchroCamera &&
+        !doitTickerV46(t, dernierTickV46, cameraFpsV46)) return;
+    dernierTickV46 = t;
+    majV46++;
+    if (t - fenetreMajV46 >= 1000) {
+      majParSecondeV46 = majV46;
+      majV46 = 0;
+      fenetreMajV46 = t;
+    }
+    boucleStabilisationV41(t);
+  }
+  function brancherSyncCameraV46() {
+    try {
+      const sys = systeme();
+      const video = sys && sys.video;
+      if (!video || video === videoSyncV46) return;
+      videoSyncV46 = video;
+      dernierMediaTimeV46 = -1;
+      const piste = video.srcObject &&
+        video.srcObject.getVideoTracks &&
+        video.srcObject.getVideoTracks()[0];
+      const reglages = piste && piste.getSettings
+        ? piste.getSettings() : null;
+      cameraFpsReglageV46 = (reglages && reglages.frameRate) || 0;
+      if (cameraFpsReglageV46 && !cameraFpsV46) {
+        cameraFpsV46 = cameraFpsReglageV46;
+      }
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        syncModeV46 = 'requestVideoFrameCallback+timer+rAF';
+        const surFrameCamera = (maintenant, meta) => {
+          if (videoSyncV46 !== video) return;
+          if (meta && typeof meta.mediaTime === 'number') {
+            if (dernierMediaTimeV46 >= 0) {
+              cameraFpsV46 = fpsMesureV46(cameraFpsV46,
+                (meta.mediaTime - dernierMediaTimeV46) * 1000);
+            }
+            dernierMediaTimeV46 = meta.mediaTime;
+          }
+          /* Synchro : la pose bouge sur CETTE frame caméra. */
+          tickStabilisationV46(performance.now(), true);
+          video.requestVideoFrameCallback(surFrameCamera);
+        };
+        video.requestVideoFrameCallback(surFrameCamera);
+      } else {
+        /* Safari sans rVFC : synchro par currentTime dans le
+           timer tracker (10 ms) + interpolation 100/s. */
+        syncModeV46 = 'currentTime+timer+rAF';
+      }
+    } catch (e) { /* synchro en échec = timer+rAF, AR intacte */ }
+  }
+  (function boucleRafV46(maintenant) {
+    requestAnimationFrame(boucleRafV46);
+    framesAffichageV45++;
+    if (maintenant - fenetreAffichageV45 >= 1000) {
+      fpsAffichageV45 = framesAffichageV45;
+      framesAffichageV45 = 0;
+      fenetreAffichageV45 = maintenant;
+    }
+    tickStabilisationV46(maintenant);
+  })(performance.now());
+  setInterval(() => {
+    brancherSyncCameraV46();
+    tickStabilisationV46(performance.now());
+  }, 10);
+  brancherSyncCameraV46();
   appliquerMiroirV39();
   setInterval(appliquerMiroirV39, 250);
   document.addEventListener('click', e => {
@@ -13412,17 +14009,151 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     }
     return sortie;
   }
+  /* [V48-CONTEXTE] Tracking AUTOUR du tableau : points de
+     décor (mur, cadre, meubles) détectés en anneau autour de
+     la boîte projetée du tableau, suivis en Lucas-Kanade.
+     Leur déplacement médian = mouvement caméra réel, qui
+     positionne/ajuste le calque : plafond anti-saut (vitesse
+     caméra lente = calque lent) + confiance de pose. Mur uni
+     sans texture = peu de points, cohérence basse, repli sur
+     la vitesse affichée passée (plafond quand même actif). */
+  function detecterContexteV48(gris, boite, existants, rejetsV49, ageV49) {
+    const candidats = [];
+    const mx = boite.larg * 0.55, my = boite.haut * 0.55;
+    const x0 = Math.max(6, Math.floor(boite.x0 - mx));
+    const x1 = Math.min(largV44 - 7, Math.ceil(boite.x1 + mx));
+    const y0 = Math.max(6, Math.floor(boite.y0 - my));
+    const y1 = Math.min(hautV44 - 7, Math.ceil(boite.y1 + my));
+    for (let y = y0; y <= y1; y += 4) {
+      for (let x = x0; x <= x1; x += 4) {
+        if (!dansAnneauContexteV48(x, y, boite)) continue;
+        const i = y * largV44 + x;
+        const gx = gris[i + 1] - gris[i - 1];
+        const gy = gris[i + largV44] - gris[i - largV44];
+        /* Coin = gradient fort dans les DEUX directions. */
+        const score = Math.min(Math.abs(gx), Math.abs(gy));
+        if (score >= 14) candidats.push({ x, y, score });
+      }
+    }
+    candidats.sort((a, b) => b.score - a.score);
+    const choisis = existants ? [...existants] : [];
+    for (const c of candidats) {
+      if (choisis.length >= 18) break;
+      if (choisis.some(p => Math.hypot(p[0] - c.x, p[1] - c.y) < 14)) {
+        continue;
+      }
+      /* [V49] Endroit d'un point supprimé pour vitesse
+         différente du tableau : pas ré-ajouté aussitôt. */
+      if (estRejeteV49(c.x, c.y, rejetsV49, ageV49 || 0)) continue;
+      choisis.push([c.x, c.y]);
+    }
+    return choisis;
+  }
+  function majContexteV48(e, prevus, dtMs, referenceV49) {
+    const visibles = prevus.filter(p => p.visible);
+    if (visibles.length < 4 || !grisPrecV44) return;
+    const xs = visibles.map(p => p.x), ys = visibles.map(p => p.y);
+    const boite = { x0: Math.min(...xs), x1: Math.max(...xs),
+      y0: Math.min(...ys), y1: Math.max(...ys) };
+    boite.larg = Math.max(10, boite.x1 - boite.x0);
+    boite.haut = Math.max(10, boite.y1 - boite.y0);
+    let ctx = e.contexteV48;
+    if (!ctx) {
+      ctx = e.contexteV48 = { points: [], nb: 0, coherence: 0,
+        vitesse: 0, vitesseAng: 0, age: 0,
+        /* [V49] filtre décor même vitesse que le tableau */
+        rejetsV49: [], supprimesV49: 0, derniersSupprimesV49: 0,
+        referenceFiableV49: false, toleranceV49: 0 };
+    }
+    ctx.age++;
+    /* Points entrés dans le tableau ou sortis du cadre : jetés. */
+    ctx.points = ctx.points.filter(p =>
+      p[0] > 6 && p[0] < largV44 - 7 && p[1] > 6 &&
+      p[1] < hautV44 - 7 && dansAnneauContexteV48(p[0], p[1], boite));
+    ctx.rejetsV49 = (ctx.rejetsV49 || [])
+      .filter(r => ctx.age - r.age <= 45);
+    if (ctx.points.length < 12 || ctx.age % 90 === 0) {
+      ctx.points = detecterContexteV48(grisCurV44, boite,
+        ctx.age % 90 === 0 ? [] : ctx.points,
+        ctx.rejetsV49, ctx.age);
+      if (ctx.age % 90 === 0) { ctx.nb = 0; ctx.coherence = 0; return; }
+    }
+    if (ctx.points.length < 4) { ctx.nb = ctx.points.length; return; }
+    const avant = [], apres = [], deplacements = [];
+    const gardes = [];
+    for (const p of ctx.points) {
+      const suivi = suivrePointLKV44(grisPrecV44, grisCurV44,
+        largV44, hautV44, p[0], p[1]);
+      if (!suivi) continue;
+      const dx = suivi[0] - p[0], dy = suivi[1] - p[1];
+      if (Math.hypot(dx, dy) > 20) continue;
+      avant.push(p); apres.push(suivi);
+      deplacements.push([dx, dy]); gardes.push(suivi);
+    }
+    /* [V49] Supprimer les points de décor qui ne se déplacent
+       pas à la même vitesse que les points de track du
+       tableau ; garder ceux qui le font. Seuls les gardés
+       alimentent cohérence et vitesse caméra ci-dessous. */
+    const filtreV49 = filtrerDecorMemeVitesseV49(
+      avant, deplacements, referenceV49);
+    ctx.referenceFiableV49 = filtreV49.referenceFiable;
+    ctx.toleranceV49 = filtreV49.tolerance;
+    ctx.derniersSupprimesV49 = filtreV49.supprimes.length;
+    ctx.supprimesV49 = (ctx.supprimesV49 || 0) +
+      filtreV49.supprimes.length;
+    for (const i of filtreV49.supprimes) {
+      ctx.rejetsV49.push({ x: apres[i][0], y: apres[i][1],
+        age: ctx.age });
+    }
+    if (ctx.rejetsV49.length > 40) {
+      ctx.rejetsV49 = ctx.rejetsV49.slice(-40);
+    }
+    const avantGardesV49 = filtreV49.gardes.map(i => avant[i]);
+    const apresGardesV49 = filtreV49.gardes.map(i => apres[i]);
+    const deplacementsGardesV49 =
+      filtreV49.gardes.map(i => deplacements[i]);
+    ctx.points = apresGardesV49;
+    const coh = coherenceContexteV48(deplacementsGardesV49);
+    ctx.nb = coh.nb;
+    /* Référence tableau non fiable = décor non vérifié :
+       cohérence forcée à 0, le plafond anti-saut retombe sur
+       la vitesse affichée passée au lieu de croire un décor
+       pas encore filtré. */
+    ctx.coherence = filtreV49.referenceFiable
+      ? coh.coherence : 0;
+    if (coh.nb >= 4 && dtMs > 0 && filtreV49.referenceFiable) {
+      /* px/s rapportés à la largeur du tableau = unités pose/s,
+         même échelle que e.vel / le plafond anti-saut. */
+      const vit = Math.hypot(coh.medianX, coh.medianY) /
+        (dtMs / 1000) / boite.larg;
+      ctx.vitesse += (vit - ctx.vitesse) * 0.5;
+      const sim = correctionSimilariteV44(
+        avantGardesV49, apresGardesV49,
+        deplacementsGardesV49.map(d =>
+          Math.hypot(d[0] - coh.medianX, d[1] - coh.medianY) <= 2
+            ? 1 : 0));
+      if (sim) {
+        const va = Math.abs(sim.rotation) / (dtMs / 1000);
+        ctx.vitesseAng += (Math.min(6, va) - ctx.vitesseAng) * 0.5;
+      }
+    } else {
+      ctx.vitesse *= 0.7; ctx.vitesseAng *= 0.7;
+    }
+  }
   function majTrackerV44() {
     try {
       const sys = systeme();
       const video = sys && sys.video;
       if (!video || video.readyState < 2 || !video.videoWidth) return;
       if (video.currentTime === dernierTempsV44) return;
+      const dtTrackerV48 = dernierTempsV44 < 0 ? 16
+        : Math.min(100, Math.max(1,
+          (video.currentTime - dernierTempsV44) * 1000));
       dernierTempsV44 = video.currentTime;
       compteurFramesV44++;
-      const larg = 320;
+      const larg = 256; /* [V45] toile allégée : tracker 60 Hz sans voler le CPU */
       const haut = Math.max(90, Math.min(240,
-        Math.round(320 * video.videoHeight / video.videoWidth)));
+        Math.round(256 * video.videoHeight / video.videoWidth)));
       if (larg !== largV44 || haut !== hautV44) {
         largV44 = larg; hautV44 = haut;
         toileV44.width = larg; toileV44.height = haut;
@@ -13445,6 +14176,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         const obj = e.ancre.object3D;
         if (!obj || !obj.visible || !e.init) {
           t.points = null; t.fiables = 0;
+          e.contexteV48 = null; /* [V48] contexte à redétecter */
           t.corr.dx *= 0.8; t.corr.dy *= 0.8;
           t.corr.rotation *= 0.8; t.corr.logEchelle *= 0.8;
           continue;
@@ -13460,6 +14192,10 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
           t.points = prevus.map(p => p.visible ? [p.x, p.y] : null);
           t.age = 0; t.reinits++;
           t.fiables = t.points.filter(Boolean).length;
+          /* [V49] Pas encore de vitesse tableau mesurée :
+             décor détecté mais non vérifié, non utilisé. */
+          try { majContexteV48(e, prevus, dtTrackerV48, null); }
+          catch (errCtx) { /* contexte en échec = plafond seul */ }
           continue;
         }
         t.age++;
@@ -13479,6 +14215,14 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         const fiab = fiabiliteDistancesV44(
           prevus.map(p => [p.x, p.y]), observes, ok);
         const poids = fiab.map(f => f.fiable ? f.score : 0);
+        /* [V49] Référence vitesse tableau = points de track
+           fiables avant->après, puis décor autour filtré :
+           même vitesse gardé, différente supprimé. */
+        const referenceV49 = referenceVitesseTableauV49(
+          t.points, observes, poids);
+        try {
+          majContexteV48(e, prevus, dtTrackerV48, referenceV49);
+        } catch (errCtx) { /* contexte en échec = plafond seul */ }
         t.fiables = poids.filter(w => w > 0).length;
         t.fiabiliteMoyenne = t.fiables
           ? poids.reduce((a, b) => a + b, 0) / t.fiables : 0;
@@ -13503,7 +14247,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
           t.corr.rotation *= 0.85; t.corr.logEchelle *= 0.85;
           continue;
         }
-        const a = 0.3;
+        const a = 0.5; /* [V45] à 60 Hz, correction réactive, interpolée à l'affichage */
         t.corr.dx += (corr.dx / largV44 - t.corr.dx) * a;
         t.corr.dy += (corr.dy / largV44 - t.corr.dy) * a;
         t.corr.rotation += (corr.rotation - t.corr.rotation) * a;
@@ -13523,7 +14267,19 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   function appliquerCorrectionV44(e, posAffiche, quatAffiche) {
     const t = e.trackerV44;
     if (!t || !sceneEl.camera) return 1;
-    const c = t.corr;
+    /* [V45] Correction cible (tracker) interpolée à chaque
+       frame d'affichage, tau 12 ms : aucun palier visible
+       entre deux calculs du tracker maison. */
+    if (!t.corrAffichee) t.corrAffichee = { ...t.corr };
+    const maintenantCorr = performance.now();
+    const dtCorr = Math.min(100, Math.max(0,
+      maintenantCorr - (t.dernierCorrAffichee || maintenantCorr)));
+    t.dernierCorrAffichee = maintenantCorr;
+    const aCorr = alphaTempsV45(dtCorr, 12);
+    for (const cle of ['dx', 'dy', 'rotation', 'logEchelle']) {
+      t.corrAffichee[cle] += (t.corr[cle] - t.corrAffichee[cle]) * aCorr;
+    }
+    const c = t.corrAffichee;
     if (Math.abs(c.dx) < 1e-5 && Math.abs(c.dy) < 1e-5 &&
         Math.abs(c.rotation) < 1e-5 &&
         Math.abs(c.logEchelle) < 1e-5) return 1;
@@ -13549,15 +14305,24 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     return Math.exp(Math.max(-0.03,
       Math.min(0.03, c.logEchelle)));
   }
-  /* Suivi image à ~30 Hz : assez pour corriger, sans voler le
-     CPU du tracker MindAR (retard cible 5 ms inchangé). */
+  /* [V46] Suivi image synchronisé ips caméra utilisateur :
+     poll toutes les 10 ms, majTrackerV44 ne calcule que sur
+     frame caméra NOUVELLE (currentTime changé), donc au rythme
+     réel de la caméra (60, 100, 120 ips selon l'appareil),
+     toile 256 px allégée. Retard cible 5 ms inchangé. */
   let dernierTrackerV44 = 0;
   (function boucleTrackerV44(maintenant) {
     requestAnimationFrame(boucleTrackerV44);
-    if (maintenant - dernierTrackerV44 < 33) return;
+    if (maintenant - dernierTrackerV44 < 10) return;
     dernierTrackerV44 = maintenant;
     majTrackerV44();
   })(0);
+  setInterval(() => {
+    const t = performance.now();
+    if (t - dernierTrackerV44 < 10) return;
+    dernierTrackerV44 = t;
+    majTrackerV44();
+  }, 10);
 
   window.__toileV41 = { appliquerMiroirV39, horizonPredictionV40,
     facteurMouvementV41, alphaStabilisationV41, dansZoneMorteV41,
@@ -13595,6 +14360,89 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         fiabiliteMoyenne: t.fiabiliteMoyenne,
         reinits: t.reinits, correction: { ...t.corr } };
     }) };
+  /* [V45] fluidité 60 ips */
+  window.__toileV41.alphaTempsV45 = alphaTempsV45;
+  window.__toileV41.tauSuiviV45 = tauSuiviV45;
+  window.__toileV41.horizonContinuV45 = horizonContinuV45;
+  window.__toileV41.fpsAffichage = () => fpsAffichageV45;
+  window.__toileV41.fluidite = () => ({
+    fpsAffichage: fpsAffichageV45,
+    posesParSeconde: posesParSecondeV37,
+    retardCibleMs: RETARD_CIBLE_MS_V40,
+    /* [V46] AR 100 fois/seconde synchronisé caméra */
+    cadenceCible: CADENCE_AR_V46,
+    majParSeconde: majParSecondeV46,
+    cameraFps: Math.round(cameraFpsV46 * 10) / 10,
+    cameraFpsReglage: cameraFpsReglageV46,
+    syncMode: syncModeV46 });
+  window.__toileV41.cadenceV46 = window.__toileV41.fluidite;
+  window.__toileV41.intervalleMinTickV46 = intervalleMinTickV46;
+  window.__toileV41.doitTickerV46 = doitTickerV46;
+  window.__toileV41.fpsMesureV46 = fpsMesureV46;
+  window.__toileV46 = window.__toileV41;
+  /* [V47] Un tableau à la fois : état recherche/suivi. */
+  window.__toileV41.rechercheV47 = () => ({
+    etat: etatRechercheV47,
+    tableauSuivi: tableauSuiviV47 === entite ? 'fleurs'
+      : tableauSuiviV47 ? 'origine' : null,
+    maxTrack: (() => { const sys = systeme();
+      return sys && sys.controller ? sys.controller.maxTrack : null; })(),
+    bascules: basculesV47 });
+  window.__toileV47 = window.__toileV41;
+  /* [V48] Anti-saut + contexte autour du tableau. */
+  window.__toileV41.vitesseMaxAfficheV48 = vitesseMaxAfficheV48;
+  window.__toileV41.angleMaxAfficheV48 = angleMaxAfficheV48;
+  window.__toileV41.pasMaxV48 = pasMaxV48;
+  window.__toileV41.coherenceContexteV48 = coherenceContexteV48;
+  window.__toileV41.dansAnneauContexteV48 = dansAnneauContexteV48;
+  window.__toileV41.antiSautV48 = () => stabilisationsV41.map(e => ({
+    contextePoints: e.contexteV48 ? e.contexteV48.nb : 0,
+    contexteCoherence: e.contexteV48
+      ? Math.round(e.contexteV48.coherence * 100) / 100 : 0,
+    vitesseCameraContexte: e.contexteV48
+      ? Math.round(e.contexteV48.vitesse * 1000) / 1000 : 0,
+    vitesseAffiche: Math.round(e.vitesseAffiche * 1000) / 1000,
+    vitesseMax: Math.round(vitesseMaxAfficheV48(Math.max(
+      e.contexteV48 && e.contexteV48.coherence >= 0.5
+        ? e.contexteV48.vitesse : 0,
+      e.vitesseAffiche * 0.9)) * 1000) / 1000,
+    sautsBloques: e.sautsBloquesV48 }));
+  window.__toileV48 = window.__toileV41;
+  /* [V49] Décor filtré même vitesse que le tableau. */
+  window.__toileV41.referenceVitesseTableauV49 =
+    referenceVitesseTableauV49;
+  window.__toileV41.deplacementAttenduV49 =
+    deplacementAttenduV49;
+  window.__toileV41.filtrerDecorMemeVitesseV49 =
+    filtrerDecorMemeVitesseV49;
+  window.__toileV41.estRejeteV49 = estRejeteV49;
+  window.__toileV41.decorV49 = () => stabilisationsV41.map(e => ({
+    pointsGardes: e.contexteV48 ? e.contexteV48.nb : 0,
+    supprimesTotal: e.contexteV48
+      ? e.contexteV48.supprimesV49 || 0 : 0,
+    derniersSupprimes: e.contexteV48
+      ? e.contexteV48.derniersSupprimesV49 || 0 : 0,
+    referenceFiable: !!(e.contexteV48 &&
+      e.contexteV48.referenceFiableV49),
+    tolerancePx: e.contexteV48
+      ? Math.round((e.contexteV48.toleranceV49 || 0) * 100) / 100
+      : 0,
+    coherence: e.contexteV48
+      ? Math.round(e.contexteV48.coherence * 100) / 100 : 0,
+    vitesseCameraContexte: e.contexteV48
+      ? Math.round(e.contexteV48.vitesse * 1000) / 1000 : 0 }));
+  window.__toileV49 = window.__toileV41;
+  /* [V50] Flou de mouvement du calque AR. */
+  window.__toileV41.flouMouvementV50 = flouMouvementV50;
+  window.__toileV41.flouV50 = () => stabilisationsV41.map(e => ({
+    actif: !!(e.flouV50 && e.flouV50.actif),
+    longueur: e.flouV50 ? e.flouV50.longueur : 0,
+    vitesseAffiche: Math.round(e.vitesseAffiche * 1000) / 1000,
+    fantomesVisibles: e.flouV50
+      ? e.flouV50.fantomesVisibles || 0 : 0,
+    fantomesCrees: e.fantomesV50.length * 2 }));
+  window.__toileV50 = window.__toileV41;
+  window.__toileV45 = window.__toileV41;
   window.__toileV44 = window.__toileV41;
   window.__toileV43 = window.__toileV41;
   window.__toileV42 = window.__toileV41;
@@ -13605,7 +14453,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     visible: () => ancresV38.map(a => !!(a.object3D && a.object3D.visible)),
     flips: () => flipsV38, fluxFige: () => fluxFigeV38,
     cacher: cacherToutARV38 };
-  window.__toileV30 = { cibles: 2, maxTrack: 2, fichier: CIBLES, decisionV31,
+  window.__toileV30 = { cibles: 2, maxTrack: 1, fichier: CIBLES, decisionV31,
     alphaLissageV31, alphaSelonDtV31, dansZoneMorteV31,
     facteurPredictionV31, estAberranteV31,
     couches: couches.map(c => c[0]) };
@@ -13851,7 +14699,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=44';
+  const V='?v=50';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
