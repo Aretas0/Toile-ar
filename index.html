@@ -12643,11 +12643,17 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    vidéo opaque 2 x 1,054285714, origine échelle 2/2/1.
    Contrepartie assumée : décalage proportionnel jusqu'à
    ~50 % au bord, éléments très au-delà du tableau.
-   Cache-bust ?v=63. */
+   V64 — Maharo choisit x1,3 après comparatif x1,3/x1,5/x2 :
+   facteur de couverture 1,3 (15 % de marge de chaque côté
+   en largeur comme en hauteur), centre/pose/tracking et
+   galerie v63 inchangés. Calques fleurs 1,3 x 0,6851,
+   ombres 1,3078 x 0,689, plan vidéo opaque
+   1,3 x 0,685285714, origine échelle 1,3/1,3/1.
+   Cache-bust ?v=64. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=63';
+  const V = '?v=64';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12672,7 +12678,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v63 : démarrage…';
+  bandeau.textContent = 'AR v64 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12725,11 +12731,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       '; easing: easeInOutSine');
     const ombre = document.createElement('a-plane');
     ombre.setAttribute('src', src);
-    /* [V62] Marge couverture x2 : ombre et calque deux fois
+    /* [V64] Marge couverture x1,3 : ombre et calque 1,3 fois
        le tableau, centrés, pour le cacher même en
-       perspective (Maharo : x2 pour voir). */
-    ombre.setAttribute('width', '2.012');
-    ombre.setAttribute('height', '1.06');
+       perspective (Maharo : x1,3 choisi). */
+    ombre.setAttribute('width', '1.3078');
+    ombre.setAttribute('height', '0.689');
     ombre.setAttribute('position', '-0.007 -0.009 -0.025');
     ombre.setAttribute('material',
       'shader: flat; transparent: true; opacity: 0.26; color: #1a1210; ' +
@@ -12737,8 +12743,8 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     groupeCalque.appendChild(ombre);
     const plan = document.createElement('a-plane');
     plan.setAttribute('src', src);
-    plan.setAttribute('width', '2'); /* [V62] x2 */
-    plan.setAttribute('height', '1.054');
+    plan.setAttribute('width', '1.3'); /* [V64] x1,3 */
+    plan.setAttribute('height', '0.6851');
     plan.setAttribute('position', '0 0 0');
     plan.setAttribute('material',
       'shader: flat; transparent: true; alphaTest: 0.05; side: double');
@@ -12769,12 +12775,12 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       dire('Tableau d’origine détecté', 3500));
     groupeOrigine = document.createElement('a-entity');
     groupeOrigine.id = 'groupeStableOrigineV31';
-    /* [V62] Même marge couverture x2, profondeur (z)
+    /* [V64] Même marge couverture x1,3, profondeur (z)
        inchangée. object3D posé tout de suite pour que la
        boucle de pose capture cette échelle comme base. */
-    groupeOrigine.setAttribute('scale', '2 2 1');
+    groupeOrigine.setAttribute('scale', '1.3 1.3 1');
     if (groupeOrigine.object3D)
-      groupeOrigine.object3D.scale.set(2, 2, 1);
+      groupeOrigine.object3D.scale.set(1.3, 1.3, 1);
     while (entite0.firstChild) groupeOrigine.appendChild(entite0.firstChild);
     entite0.appendChild(groupeOrigine);
   }
@@ -12882,7 +12888,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v63 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v64 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -13208,7 +13214,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v63 : redémarrage — recherche d’un tableau…');
+    dire('AR v64 : redémarrage — recherche d’un tableau…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -13216,7 +13222,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v63 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v64 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -13241,11 +13247,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v63 : recherche — vise un tableau (un à la fois)', 6000);
+      dire('AR v64 : recherche — vise un tableau (un à la fois)', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v63 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v64 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -13264,7 +13270,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v63 : recherche — vise un tableau (un à la fois)', 6000);
+        dire('AR v64 : recherche — vise un tableau (un à la fois)', 6000);
       }
       clearInterval(boucle);
       return;
@@ -13276,7 +13282,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v63 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v64 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -14904,14 +14910,17 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       rejets: e.trackerV44 ? (e.trackerV44.rejetsV59 || 0) : 0,
       correction: e.trackerV44 ? { ...e.trackerV44.corr } : null }));
   window.__toileV59 = window.__toileV41;
-  /* [V62] Couverture : AR x2, deux fois le tableau. */
-  window.__toileV41.couvertureV62 = () => ({
-    facteur: 2, margeChaqueCote: '50 %',
-    fleurs: '2 x 1.054', ombres: '2.012 x 1.06',
-    video: '2 x 1.054285714',
-    origine: 'echelle 2 2 1',
+  /* [V64] Couverture : AR x1,3 (Maharo, après comparatif
+     x1,3/x1,5/x2). */
+  window.__toileV41.couvertureV64 = () => ({
+    facteur: 1.3, margeChaqueCote: '15 %',
+    fleurs: '1.3 x 0.6851', ombres: '1.3078 x 0.689',
+    video: '1.3 x 0.685285714',
+    origine: 'echelle 1.3 1.3 1',
     tracking: 'base v57-v59 inchange' });
-  window.__toileV41.couvertureV61 = window.__toileV41.couvertureV62;
+  window.__toileV41.couvertureV62 = window.__toileV41.couvertureV64;
+  window.__toileV41.couvertureV61 = window.__toileV41.couvertureV64;
+  window.__toileV64 = window.__toileV41;
   window.__toileV62 = window.__toileV41;
   window.__toileV61 = window.__toileV41;
   window.__toileV45 = window.__toileV41;
@@ -15171,7 +15180,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=63';
+  const V='?v=64';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
@@ -15201,9 +15210,9 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
   /* Plan vidéo directement sous l'ancre, taille exacte du tableau. */
   const plan=document.createElement('a-plane');
   plan.id='planArtiviveV35';
-  /* [V62] Plan vidéo opaque x2 : couvre le tableau avec
-     50 % de marge de chaque côté, même en perspective. */
-  plan.setAttribute('width','2');plan.setAttribute('height','1.054285714');
+  /* [V64] Plan vidéo opaque x1,3 : couvre le tableau avec
+     15 % de marge de chaque côté, même en perspective. */
+  plan.setAttribute('width','1.3');plan.setAttribute('height','0.685285714');
   plan.setAttribute('position','0 0 0.0015'); /* [V35] quasi à fleur de toile : moins de décalage en angle */
   plan.setAttribute('material','shader: flat; side: double; transparent: false');
   ancre.appendChild(plan);
