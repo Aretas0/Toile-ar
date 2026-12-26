@@ -12201,11 +12201,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    texture) ; ce n'est pas un vrai flou d'obturateur par
    pixel (shader multi-échantillons = plus lourd GPU et
    risqué Safari), c'est une traînée qui masque les paliers.
-   Cache-bust ?v=51. */
+   Cache-bust ?v=52. */
 (() => {
   const sceneEl = document.querySelector('a-scene');
   if (!sceneEl || document.getElementById('tableauFleursAR')) return;
-  const V = '?v=51';
+  const V = '?v=52';
   const CIBLES = './targets-multi.mind' + V;
   const debut = Date.now();
 
@@ -12230,7 +12230,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     'background:#3a3540e6;color:#ffd60a;border:1px solid #ffd60a66;' +
     'border-radius:999px;padding:8px 14px;font:600 13px sans-serif;' +
     'text-align:center;pointer-events:auto';
-  bandeau.textContent = 'AR v51 : démarrage…';
+  bandeau.textContent = 'AR v52 : démarrage…';
   document.body.appendChild(bandeau);
   let bandeauTimer = null;
   const dire = (texte, cacherApres) => {
@@ -12422,7 +12422,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (doitCacherARV38({ flip: true })) cacherToutARV38('flip');
     pretAffiche = false;
     if (apercuHDV37) apercuHDV37.style.display = 'none';
-    dire('AR v51 : caméra retournée — relance du tracking…', 4000);
+    dire('AR v52 : caméra retournée — relance du tracking…', 4000);
   }, true);
 
 
@@ -12748,7 +12748,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const sys = systeme();
     if (!sys || redemarre) return;
     redemarre = true;
-    dire('AR v51 : redémarrage — recherche d’un tableau…');
+    dire('AR v52 : redémarrage — recherche d’un tableau…');
     document.querySelectorAll('.mindar-ui-overlay').forEach(e => e.remove());
     configurer(sys);
     try { if (sys.controller || sys.video) sys.stop(); } catch (e) {}
@@ -12756,7 +12756,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       forcerCameraTracking = true;
       setTimeout(() => { forcerCameraTracking = false; }, 2500);
       try { sys.start(); } catch (e) {
-        dire('AR v51 : caméra bloquée — touche ce bandeau pour relancer');
+        dire('AR v52 : caméra bloquée — touche ce bandeau pour relancer');
       }
       if (typeof verifier === 'function') {
         try { verifier(); } catch (e) {}
@@ -12781,11 +12781,11 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     const dims = dimensions(sys);
     if (redemarre && dims && dims.length >= 2 && !pretAffiche) {
       pretAffiche = true;
-      dire('AR v51 : recherche — vise un tableau (un à la fois)', 6000);
+      dire('AR v52 : recherche — vise un tableau (un à la fois)', 6000);
     }
   });
   sceneEl.addEventListener('arError', () =>
-    dire('AR v51 : erreur caméra — touche ce bandeau pour relancer'));
+    dire('AR v52 : erreur caméra — touche ce bandeau pour relancer'));
 
   let essais = 0;
   const boucle = setInterval(() => {
@@ -12804,7 +12804,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       reparerAncres(sys);
       if (!pretAffiche) {
         pretAffiche = true;
-        dire('AR v51 : recherche — vise un tableau (un à la fois)', 6000);
+        dire('AR v52 : recherche — vise un tableau (un à la fois)', 6000);
       }
       clearInterval(boucle);
       return;
@@ -12816,7 +12816,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
     if (++essais > 90) {
       clearInterval(boucle);
       if (!pretAffiche) {
-        dire('AR v51 : pas prêt — touche ce bandeau pour relancer');
+        dire('AR v52 : pas prêt — touche ce bandeau pour relancer');
       }
     }
   }, 400);
@@ -13561,23 +13561,14 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       }
       const innovationAngle = _pQuatAffiche.angleTo(_pQuat);
       e.confiance = confiancePoseV43(innovationPos, innovationAngle);
-      /* [V48] Contexte autour du tableau : si le décor dit
-         caméra quasi immobile mais que la pose brute innove
-         fort, c'est un faux matching, pas un vrai mouvement :
-         confiance encore réduite. */
-      const ctxV48 = e.contexteV48;
-      /* [V51] Anneau proche = moins de points, seuil 4. */
-      const contexteFiableV48 = ctxV48 && ctxV48.nb >= 4 &&
-        ctxV48.coherence >= 0.5;
-      /* [V51] Surface proche même niveau cohérente : pose
-         renforcée (avant le frein décor-immobile ci-dessous,
-         qui reste prioritaire en cas de faux matching). */
-      e.confiance = confianceRenforceeV51(e.confiance,
-        ctxV48 ? ctxV48.renfortV51 || 0 : 0, innovationPos);
-      if (contexteFiableV48 && ctxV48.vitesse < 0.05 &&
-          innovationPos > 0.03) {
-        e.confiance *= 0.5;
-      }
+      /* [V52] Tracking TABLEAU UNIQUEMENT : décor/contexte
+         supprimé (il dégradait le suivi). Aucun renfort ni
+         frein décor ; confiance = pose tableau seule.
+         Anti-saut conservé, plafond basé uniquement sur la
+         vitesse affichée passée (contexteFiableV48 = false). */
+      e.contexteV48 = null;
+      const ctxV48 = null;
+      const contexteFiableV48 = false;
       /* [V48] Pose affichée précédente : référence du plafond
          anti-saut appliqué après le suivi, quel que soit le
          branchement (suivi, suspecte, recalage). */
@@ -14238,10 +14229,8 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
           t.points = prevus.map(p => p.visible ? [p.x, p.y] : null);
           t.age = 0; t.reinits++;
           t.fiables = t.points.filter(Boolean).length;
-          /* [V49] Pas encore de vitesse tableau mesurée :
-             décor détecté mais non vérifié, non utilisé. */
-          try { majContexteV48(e, prevus, dtTrackerV48, null); }
-          catch (errCtx) { /* contexte en échec = plafond seul */ }
+          /* [V52] Décor supprimé : aucun tracking hors tableau. */
+          e.contexteV48 = null;
           continue;
         }
         t.age++;
@@ -14261,14 +14250,9 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
         const fiab = fiabiliteDistancesV44(
           prevus.map(p => [p.x, p.y]), observes, ok);
         const poids = fiab.map(f => f.fiable ? f.score : 0);
-        /* [V49] Référence vitesse tableau = points de track
-           fiables avant->après, puis décor autour filtré :
-           même vitesse gardé, différente supprimé. */
-        const referenceV49 = referenceVitesseTableauV49(
-          t.points, observes, poids);
-        try {
-          majContexteV48(e, prevus, dtTrackerV48, referenceV49);
-        } catch (errCtx) { /* contexte en échec = plafond seul */ }
+        /* [V52] Décor supprimé : seuls les points du tableau
+           (tracker distances tous points) sont suivis. */
+        e.contexteV48 = null;
         t.fiables = poids.filter(w => w > 0).length;
         t.fiabiliteMoyenne = t.fiables
           ? poids.reduce((a, b) => a + b, 0) / t.fiables : 0;
@@ -14505,6 +14489,13 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
       ? Math.round(e.contexteV48.coherence * 100) / 100 : 0,
     confiance: Math.round(e.confiance * 100) / 100 }));
   window.__toileV51 = window.__toileV41;
+  /* [V52] Tableau uniquement, décor supprimé. */
+  window.__toileV41.tableauV52 = () => stabilisationsV41.map(e => ({
+    decorActif: false,
+    contextePoints: 0,
+    vitesseAffiche: Math.round(e.vitesseAffiche * 1000) / 1000,
+    sautsBloques: e.sautsBloquesV48 }));
+  window.__toileV52 = window.__toileV41;
   window.__toileV45 = window.__toileV41;
   window.__toileV44 = window.__toileV41;
   window.__toileV43 = window.__toileV41;
@@ -14762,7 +14753,7 @@ window.__toileV21={texteDureeV21,pageAuRechargementV21,
    Vidéo posée DIRECTEMENT sous l'ancre, sans groupe de stabilisation :
    c'est ce groupe qui pouvait rendre l'AR invisible. */
 (() => {
-  const V='?v=51';
+  const V='?v=52';
   const head=document.head;
   const ajouter=(tag,attrs)=>{const el=document.createElement(tag);
     for(const k in attrs)el.setAttribute(k,attrs[k]);head.appendChild(el);return el;};
